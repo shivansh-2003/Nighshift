@@ -1,0 +1,104 @@
+# Decisions
+
+Choices made while building, each with a one-line reason. Newest sections at the bottom of each list.
+
+## Safety calls to review
+
+Spec §0.6 says not to invent safety behaviour. These are the places where the spec left a gap and I picked the most conservative reading; each needs a yes from the product owner.
+
+- **SOS records, it doesn't notify.** Web and voice SOS write an event and an `sos.requested` outbox item, and tell the traveller plainly that NightShift can't contact anyone yet and to call 112. Nothing in this repo can place a call or send a message, and claiming otherwise would be dangerous.
+- **`help_requested` outcomes don't escalate by themselves.** The calling service decides and calls `/escalate`, keeping one place that triggers escalation.
+- **An escalated journey can still be completed or cancelled** by the traveller ("I'm home" after a missed call is the common case).
+- **`consent_status` `NULL` counts as eligible** (spec: column present and `NULL` for now); any other value except `accepted` blocks a contact from being chosen, restored by undo, or used.
+- **Pauses end at most 60 min after the expected arrival**, and check-ins inside the window collapse into one at its end, so a pause can't silently switch monitoring off.
+- **A scheduled journey that comes due while another is active stays scheduled** rather than starting a second active journey (only one may be active).
+
+## Domain
+
+- Journey changes live in `app/domain/changes.py`, next to `journeys.py`. It is still one domain layer, just split so neither file gets unwieldy.
+- When the ETA or the interval changes, the cadence restarts from now: the next check-in is one interval after the change, not on the old grid. Resolved, in-flight and overdue check-ins are kept.
+- A journey confirmed late, or started late by the worker, restarts its cadence from the actual start.
+- Draft edits don't write journey events; only creation, confirmation and later changes do. Otherwise the log fills with per-field noise from voice.
+- Event kinds were added for changes the spec lists but doesn't name: `eta_changed` (set_arrival), `travel_mode_reported`, `checkin_interval_changed`.
+- No `share_location` change type, because it isn't in the spec's change enum. It's set in the draft or the defaults.
+- Changes made through the internal API are logged with `actor=traveller_voice_call`: the traveller said them on the call. The calling service's own writes use `calling_service`.
+- Draft responses include `checkin_preview`, the times calls would happen if the traveller started now. The review screen and the voice agent both read it, so neither computes times.
+- Problem-details extras can't override `type`, `title`, `status` or `detail`. A check-in `409` once returned `"status": "claimed"`.
+
+## API and auth
+
+- First-party auth only, with no `AuthProvider` interface yet. `app/auth.py` (`current_user`, `start_session`) and `api/account.py` are the swap point; an interface with one implementation is premature. `AUTH_PROVIDER`, `SUPABASE_JWKS_URL` and `CLERK_JWKS_URL` were left out of `.env.example` for the same reason.
+- Emails are lowercased on the way in instead of using `citext`, which saves a Postgres extension.
+- IDs are `uuid4`, because Postgres 17 has no built-in uuid7 and order comes from timestamps anyway.
+- The auth rate limit is in memory (`AUTH_RATE_LIMIT_PER_MIN`, default 10). That's fine for one instance; move it to Postgres or Redis when running several.
+- The DB session is a FastAPI dependency with `scope="function"`, so the transaction commits before the response goes out. With the default scope, a client could read its own write before it was committed.
+- **Live updates use one SSE stream per user** (`/journeys/stream`), not one per journey. The dashboard and the detail page both just re-fetch on `{"changed": true}`.
+- SSE is a plain `StreamingResponse` with `Cache-Control: no-cache, no-transform`. FastAPI's `EventSourceResponse` sent only `no-cache`, and Next's rewrite proxy then gzipped and buffered the stream, so events never arrived through the web app. Clients also re-fetch when the stream (re)opens, to cover changes made while it was connecting.
+- The stream polls the DB every second for each open connection. Switch to `LISTEN/NOTIFY` when many dashboards are open at once.
+- **No CORS.** Next rewrites `/api/*` to the API, so cookies are first-party and `SameSite=Lax` works without a shared parent domain. `WEB_ORIGIN` isn't needed. The voice websocket goes to the API directly with a single-use, 60-second token in the query string, because cookies aren't reliable on cross-origin websockets.
+- The voice websocket accepts the connection before closing with `4401` (bad token) or `1013` (draining). Starlette turns a close before `accept()` into a bare HTTP 403, and the client never sees the reason.
+- Retries are the calling service's job: it reads `retry_policy` and posts later attempts on the same check-in. A check-in therefore has one row with an `attempt` counter, not a row per call.
+- The outbox cursor is a bigserial id. A late-committing transaction can land behind a cursor that has already moved past it, so the calling service must re-read `call-context` before each call (documented in `INTERNAL_API.md`).
+
+## Database and configuration
+
+- **Neon is the cloud Postgres.** `DATABASE_URL` takes Neon's connection string exactly as printed. `app.config.asyncpg_url` sets the asyncpg driver, turns `sslmode` into asyncpg's `ssl` argument and drops `channel_binding`, which asyncpg doesn't support (TLS and SCRAM still apply). It's the same code path for local Postgres, so there's nothing Neon-specific to switch.
+- **Use Neon's direct host, not `-pooler`.** One backend instance holds a small pool, well under Neon's direct-connection limit. Asyncpg's named prepared statements need extra care behind PgBouncer's transaction pooling. Switch to the pooler when running many instances.
+- `pool_pre_ping` stays on, because Neon drops connections when an idle compute suspends. In practice the 30 s worker keeps the compute awake, so it bills as always-on.
+- One `.env` at the repo root, found by absolute path, so `pytest`, scripts and the server read the same file from any directory. Real environment variables win. The web app's single setting (`API_ORIGIN`) stays in Next's own env files, since Next only reads its own directory.
+- Tests use `TEST_DATABASE_URL` only (environment variable, then `.env`) and never `DATABASE_URL`, because they truncate every table.
+- `backend/requirements.txt` is exported from `uv.lock` (pinned, with hashes) for pip-based installs. `uv.lock` stays the source of truth, and CI fails if the export is stale.
+
+## Language
+
+- **The agent replies in the profile's `preferred_language`, not in whatever the traveller speaks.** This departs from spec §8.4 and was chosen by the product owner: the TTS voice is set to the profile language (§8), so replying in another language risks garbled speech. The agent still understands English, Hindi and Hinglish. Hindi replies are in Devanagari, with everyday English words allowed.
+- `preferred_language` (traveller and contact) accepts only `en` and `hi`, the languages the voice stack speaks. Before, any code was accepted and quietly got an English voice. Adding one means extending `Lang` in `schemas.py` and the two maps in `voice/services.py`; an import-time assert keeps them in step.
+- Tool arguments are English even when the conversation isn't: time phrases for `resolve_time` and relationship words in `contact_ref`. The parsers are deterministic: "20 minute mein" or "साढ़े दस बजे" didn't parse, and "behen" or "mummy" didn't match a saved sister or mother. Saved names and aliases (such as "didi") pass through unchanged.
+- AssemblyAI STT is told to expect English and Hindi (profile language first) so it keeps code-switching. Without that it doesn't steer toward Hindi. Sarvam is in `codemix` mode with auto-detect, and ElevenLabs auto-detects.
+- Known gap: AssemblyAI TTS has no Hindi voice. With `TTS_PROVIDER=assemblyai`, Hindi-profile travellers would hear Hindi text in an English voice. Use Sarvam, ElevenLabs or Smallest for them.
+- Error messages, event summaries and the SOS text are English. The web app is English-only, and on a call the agent rephrases tool errors in the reply language.
+
+## Schema
+
+- **No migration tool.** Tables, enums, constraints and indexes are created from the models in `app/models.py` by `create_tables()` at startup (and in the test fixtures). It creates only what's missing and never alters an existing table, so after changing a column on a database that already has data, change that table by hand. This was the product owner's instruction, and the spec's Alembic requirement no longer applies.
+
+## Observability
+
+- **The Langfuse SDK, not a hand-built OTLP exporter.** `app/observability.py` creates one `Langfuse` client, which registers the OpenTelemetry tracer provider that Pipecat's tracing already writes to. Spans export through Langfuse's own exporter, and the SDK supplies trace attributes, masking, flushing and experiments. Langfuse's docs recommend the SDK over raw OTel for Python.
+- **Pipecat spans are allowed through explicitly.** Langfuse 5 exports only its own spans, spans with `gen_ai.*` attributes and known LLM instrumentations by default. Pipecat isn't on that list, so its conversation and turn spans (the trace's skeleton) were dropped. `should_export_span` adds the `pipecat` scopes, and a test fails without it.
+- **Trace attributes come from `propagate_attributes`, not Pipecat's `additional_span_attributes`.** It wraps the pipeline run, so every span in the session gets the user id, session id, trace name, tags and metadata. With Pipecat's option, only the conversation span would have them.
+- **Phone numbers are masked at export** (`mask_otel_spans`) across every attribute of every span, using libphonenumber's matcher. Region `IN` is assumed for numbers without a country code. This catches numbers a traveller says, which STT puts in transcripts. If masking fails, Langfuse drops the batch, so it fails closed. Numbers spoken as words aren't caught.
+- The trace's `journey_id` is empty for create sessions, because the draft is created mid-session.
+- `LANGFUSE_HOST` is now `LANGFUSE_BASE_URL`, the SDK's current name (`HOST` is deprecated). Keys are passed from settings because the SDK reads only the process environment, not `.env`.
+- The eval uses `Langfuse.run_experiment` and `langfuse.openai`. Runs are comparable in Langfuse, with a boolean score per utterance and token usage per call. Without keys the same code runs locally.
+
+## Library differences from the spec
+
+- **Pipecat 1.18:** `PipelineTask` is replaced by `PipelineWorker` run by `WorkerRunner`. `idle_timeout_secs` lives on the worker.
+- **Pipecat 1.18:** `reasoning_effort` goes through `OpenAILLMService.Settings(extra=…)`, which is merged into every request. There's a test for this.
+- **Pipecat 1.18:** Sarvam TTS defaults to `bulbul:v3`, so `bulbul:v4-flash` is set explicitly.
+- **Next.js 16:** middleware is `proxy.ts`. The `typecheck` script runs `next typegen` first, because route types such as `LayoutProps` are generated and a fresh checkout fails without them.
+- **FastAPI CLI:** with no `app/__init__.py`, `fastapi dev` can't discover the app, so `[tool.fastapi] entrypoint` in `pyproject.toml` tells it.
+- The app's own `types.py` shadowed the stdlib `types` module, so it's named `nlu_types.py`.
+
+## Frontend
+
+- Plain Tailwind components in `components/ui.tsx` instead of shadcn/ui. A dozen small components don't justify a generator and Radix.
+- The browser uses `@pipecat-ai/client-js` directly; `client-react` was skipped. One component (`VoicePanel`) owns the client, so React bindings would add a dependency for no gain.
+- API types are generated from FastAPI's OpenAPI (`pnpm gen:api`) into `lib/api-types.ts`, so the client can't drift from the server.
+
+## Infra and tests
+
+- Local development used Homebrew Postgres 17. `docker-compose.yml` is still provided, and CI uses a Postgres service container.
+- The LLM eval uses canned tool replies (no DB): it checks what the model asks for, given the real prompt, session facts and tool schemas. Domain effects are covered by the voice tool tests.
+- Playwright starts the web app itself and expects the API to be running. CI starts it with a high auth rate limit because every test signs up a new user.
+
+## Frontend redesign (docs/design.md), 16 Dec 2026
+
+- Sheets and dialogs use the native `<dialog>`; `vaul` and Radix/shadcn were not added.
+- English only: the Hindi language option and the landing "Voices and languages" section are left out.
+- Landing copy says calls and contact alerts aren't live yet, because the calling service isn't built.
+- "Hear a check-in" uses the browser's speech synthesis; there is no recorded audio sample.
+- The sticky scroll scene is a simple three-card reveal.
+- Not built: trusted-contact invitation (iteration 4), `/how-it-works`, Privacy and Terms pages.
+- To test without touching real data: run a second API and web build, then `WEB_URL=… API_ORIGIN=… pnpm e2e`.

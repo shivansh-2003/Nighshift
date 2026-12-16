@@ -1,0 +1,61 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  DATABASE_URL: postgresql://nightshift:nightshift@localhost:5432/nightshift
+  TEST_DATABASE_URL: postgresql://nightshift:nightshift@localhost:5432/nightshift
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17
+        env: { POSTGRES_USER: nightshift, POSTGRES_PASSWORD: nightshift, POSTGRES_DB: nightshift }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U nightshift" --health-interval 2s --health-retries 30
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: uv run mypy app/domain app/observability.py
+      - run: uv run pytest -q
+
+  web:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17
+        env: { POSTGRES_USER: nightshift, POSTGRES_PASSWORD: nightshift, POSTGRES_DB: nightshift }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U nightshift" --health-interval 2s --health-retries 30
+    env:
+      AUTH_RATE_LIMIT_PER_MIN: "1000" # every e2e test signs up from the same IP
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: corepack enable
+      - name: Start the API
+        working-directory: backend
+        run: |
+          uv sync --locked
+          uv run uvicorn app.main:app --port 8000 > api.log 2>&1 &
+      - working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm lint
+          pnpm typecheck
+          pnpm exec playwright install --with-deps chromium
+          pnpm e2e
+      - if: failure()
+        run: cat backend/api.log
+      - if: failure()
+        uses: actions/upload-artifact@v5
+        with: { name: playwright-traces, path: web/test-results }

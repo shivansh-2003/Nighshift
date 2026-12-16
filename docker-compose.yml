@@ -1,0 +1,18 @@
+# Local Postgres 17. `docker compose up -d`, then see README.md.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: nightshift
+      POSTGRES_PASSWORD: nightshift
+      POSTGRES_DB: nightshift
+    ports: ["5432:5432"]
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./backend/scripts/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nightshift"]
+      interval: 2s
+      retries: 30
+volumes:
+  db:

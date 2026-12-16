@@ -1,0 +1,109 @@
+# NightShift web app
+
+Travellers sign in, save emergency contacts and their usual settings, create journeys by form or by voice, watch them on a dashboard, and change an active journey mid-way. A separate calling service (not in this repo) places the check-in calls through the [internal API](docs/INTERNAL_API.md).
+
+- `backend/`: FastAPI, SQLAlchemy (async), Postgres, Pipecat voice. All journey rules live in `app/domain/`; REST routes, voice tools and the internal API call into it.
+- `web/`: Next.js 16 (App Router), Tailwind 4, Pipecat browser client.
+- `docs/`: the [build spec](docs/NightShift-WebApp-Build-Spec.md), [decisions](docs/DECISIONS.md), [internal API](docs/INTERNAL_API.md).
+
+## Prerequisites
+
+[uv](https://docs.astral.sh/uv/), Node 24 with corepack (`corepack enable` provides pnpm), and Postgres 17.
+
+## Configuration
+
+- **Secrets go in `.env` at the repo root:** API keys, the Langfuse keys and the Neon `DATABASE_URL`. Run `cp .env.example .env` and fill in what you use. The file is git-ignored, and the backend finds it from any working directory.
+- **Every other setting lives in `backend/app/config.py`,** with a local-dev default and a comment. That covers speech providers, token lifetimes, the rate limit, URLs and the worker. Override any of them with an environment variable of the same name, for example `STT_PROVIDER=assemblyai` or, on Render, `APP_ENV=production`.
+- **The web app** has one setting, `API_ORIGIN`; set it in `web/.env.local` or on Vercel.
+
+## Database
+
+**Neon (cloud).** Create a project on Postgres 17. In **Connect**, turn **Connection pooling** off and copy the connection string into `.env` as `DATABASE_URL`, exactly as Neon prints it (`postgresql://…?sslmode=require&channel_binding=require`). The backend converts it for asyncpg. Use the direct host (no `-pooler`): one backend instance's connection pool fits comfortably under Neon's limit.
+
+For tests, create a Neon branch (or use a local database) and set `TEST_DATABASE_URL`. **The tests truncate every table**, so never point that at real data.
+
+**Local.** Either of these creates the `nightshift` and `nightshift_test` databases:
+
+```sh
+docker compose up -d
+# or, with a local Postgres:
+createuser -s nightshift && psql -c "alter user nightshift password 'nightshift'" postgres
+createdb -O nightshift nightshift && createdb -O nightshift nightshift_test
+```
+
+## Run it
+
+```sh
+cp .env.example .env                       # add your keys; leave DATABASE_URL unset for local Postgres
+
+cd backend
+uv sync                                    # or: pip install -r requirements.txt
+uv run fastapi dev                         # http://localhost:8000, docs at /docs
+
+cd web                                     # in another terminal
+pnpm install
+pnpm dev                                   # http://localhost:3000
+```
+
+The web app forwards `/api/*` to the API (`API_ORIGIN`, default `http://localhost:8000`), so cookies stay first-party. The voice websocket goes straight to `PUBLIC_WS_BASE`.
+
+**Voice** needs `OPENAI_API_KEY` plus keys for the chosen `STT_PROVIDER` and `TTS_PROVIDER` (Sarvam by default). Set the Langfuse keys to trace them (see Observability).
+
+**Fake calling service**: places pretend check-in calls with random outcomes against active journeys.
+
+```sh
+cd backend && uv run python scripts/fake_calling_service.py --token dev-token-1
+```
+
+## Tests
+
+```sh
+cd backend
+uv run pytest                              # uses TEST_DATABASE_URL (default: local nightshift_test)
+uv run ruff check . && uv run mypy app/domain
+
+cd web
+pnpm lint && pnpm typecheck
+pnpm e2e                                   # Playwright; needs the API running, starts the web app itself
+```
+
+The e2e tests sign up a new user each time, so run the API with a generous auth limit for them: `AUTH_RATE_LIMIT_PER_MIN=1000 uv run fastapi dev`.
+
+**LLM eval** (not in CI; calls the real model; a Langfuse experiment when the keys are set):
+
+```sh
+cd backend && uv run python -m evals.journey_nlu          # English must pass
+uv run python -m evals.journey_nlu --only hi               # Hindi and Hinglish
+```
+
+## Observability (Langfuse)
+
+Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL` in `.env` (from your Langfuse project's settings). Without the keys nothing is traced and nothing is sent.
+
+- **Voice sessions:** one trace per session, named `web_create_journey` or `web_modify_journey`. It holds the conversation, every turn, and the STT, LLM and TTS spans with time-to-first-byte and token usage. Each trace carries the internal user id, the session id, tags (`stt:…`, `tts:…`) and metadata (`journey_id`, `language`, providers), so you can filter by user, journey or provider.
+- **Evals:** `evals.journey_nlu` runs as a Langfuse experiment called `journey-nlu`. Each utterance gets a trace (its model calls recorded as generations) and a `tool_calls_correct` score; the run prints a link to compare it with earlier runs.
+- **Privacy:** phone numbers are replaced with `[phone]` in every span before export, transcripts and prompts included. Traces never carry emails or phone numbers as attributes. Numbers spoken as words aren't caught.
+
+The setup is in `backend/app/observability.py`.
+
+## Dependencies
+
+`backend/pyproject.toml` and `uv.lock` are the source of truth. `backend/requirements.txt` is the same pinned set (with hashes) for hosts and tools that install with pip. After changing dependencies, regenerate it; CI fails if it's stale:
+
+```sh
+cd backend && uv export --frozen --no-dev --no-emit-project -q -o requirements.txt
+```
+
+## Changing the API
+
+After changing request or response models in the backend, regenerate the frontend types:
+
+```sh
+cd web && pnpm gen:api                     # writes lib/api-types.ts
+```
+
+## Deploying
+
+See spec §13. In short: the backend goes on a paid Render instance (it runs the scheduler and holds voice websockets) and the frontend on Vercel with `API_ORIGIN` pointing at the backend. Set `APP_ENV=production`, a real `JWT_SECRET` and `INTERNAL_API_TOKENS`; the app refuses to start with the defaults outside `local`. Set `DATABASE_URL` to the Neon direct connection string. The app creates its tables on first start.
+
+The worker checks the database every 30 seconds, so the Neon compute never scales to zero while the backend runs. Budget for a compute that's always on.

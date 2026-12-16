@@ -1,0 +1,138 @@
+/* Design tokens: docs/design.md §5. Components use semantic names only (bg-card, text-muted). */
+@import "tailwindcss";
+
+@theme {
+  --color-night-950: #120a16;
+  --color-night-900: #1a0f1f;
+  --color-night-800: #22152a;
+  --color-night-700: #2c1b32;
+  --color-night-600: #3e2a45;
+  --color-night-500: #5a4463;
+
+  --font-sans: var(--font-inter-tight), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+
+  --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-card: var(--card);
+  --color-line: var(--line);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-confirmed: var(--confirmed);
+  --color-safe: var(--safe);
+  --color-warn: var(--warn);
+  --color-info: var(--info);
+  --color-danger: var(--danger);
+  --color-sos: var(--sos);
+  --color-focus: var(--focus);
+  --shadow-glow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent), 0 8px 32px -8px color-mix(in srgb, var(--accent) 45%, transparent);
+  --shadow-glow-confirmed: 0 0 0 2px color-mix(in srgb, var(--confirmed) 55%, transparent), 0 8px 32px -8px color-mix(in srgb, var(--confirmed) 45%, transparent);
+}
+
+:root,
+[data-theme="night"] {
+  color-scheme: dark;
+  --bg: #1a0f1f;
+  --surface: #22152a;
+  --card: #2c1b32;
+  --line: #3e2a45;
+  --text: #fbf6fc;
+  --muted: #cbbcd3;
+  --subtle: #a795bf;
+  --accent: #ff8fa3;
+  --on-accent: #2a0f18;
+  --confirmed: #f4d58d;
+  --safe: #7fd6a8;
+  --warn: #ffb86b;
+  --info: #8fb8ff;
+  --danger: #ff6b70;
+  --sos: #c42b36;
+  --focus: #f4d58d;
+  --sky: linear-gradient(180deg, #120a16 0%, #1a0f1f 55%, #2c1b32 100%);
+}
+
+[data-theme="daybreak"] {
+  color-scheme: light;
+  --bg: #fbf7f2;
+  --surface: #ffffff;
+  --card: #f3ecf0;
+  --line: #e4d9e2;
+  --text: #2a1630;
+  --muted: #5e4a66;
+  --subtle: #5e4a66;
+  --accent: #b8325a;
+  --on-accent: #ffffff;
+  --confirmed: #8a6512;
+  --safe: #1f7a52;
+  --warn: #a35a00;
+  --info: #2a5db0;
+  --danger: #c42b36;
+  --sos: #c42b36;
+  --focus: #b8325a;
+  --sky: linear-gradient(180deg, #fbf7f2 0%, #f3ecf0 100%);
+}
+
+@media (prefers-contrast: more) {
+  :root { --line: #5a4463; --muted: #fbf6fc; --subtle: #cbbcd3; }
+  [data-theme="daybreak"] { --line: #a795bf; --muted: #2a1630; --subtle: #2a1630; }
+}
+
+@layer base {
+  body {
+    background: var(--sky) fixed, var(--bg);
+    @apply text-text antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  select option { background: var(--card); color: var(--text); }
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width: 1.125rem; height: 1.125rem; }
+}
+
+/* A raised card: lighter surface plus a 1px inner top highlight rather than a drop shadow. */
+@utility elevated {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+
+@keyframes breathe { 50% { transform: scale(1.03); } }
+@keyframes spin-slow { to { transform: rotate(360deg); } }
+@keyframes twinkle { 50% { opacity: 0.15; } }
+@keyframes drift { 50% { background-position: 0% 100%; } }
+@keyframes sweep { from { background-color: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 3px 0 0 var(--accent); } to { background-color: transparent; box-shadow: inset 3px 0 0 transparent; } }
+@keyframes ring-pulse { 50% { transform: scale(1.04); } }
+@keyframes shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+
+@utility animate-breathe { animation: breathe 4s ease-in-out infinite; }
+@utility animate-twinkle { animation: twinkle 4s ease-in-out infinite; }
+@utility animate-sweep { animation: sweep 1.2s var(--ease-calm); }
+@utility animate-ring-pulse { animation: ring-pulse 1.4s ease-in-out infinite; }
+@utility animate-shake-twice { animation: shake 0.3s ease-in-out 2; }
+
+/* Reduced motion (OS setting, or the in-app override): every state stays readable without movement. */
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion="full"]) *, html:not([data-motion="full"]) *::before, html:not([data-motion="full"]) *::after {
+    animation: none !important;
+    transition-property: opacity, color, background-color, border-color !important;
+  }
+}
+html[data-motion="reduced"] *, html[data-motion="reduced"] *::before, html[data-motion="reduced"] *::after {
+  animation: none !important;
+  transition-property: opacity, color, background-color, border-color !important;
+}
+/* Pause decorative loops in a hidden tab. */
+html[data-hidden] * { animation-play-state: paused !important; }

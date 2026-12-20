@@ -9,7 +9,7 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "e2e": "playwright test",
-    "gen:api": "cd ../backend && uv run --no-active python -c 'import json, app.main as m; print(json.dumps(m.app.openapi()))' > ../web/openapi.json && cd ../web && openapi-typescript openapi.json -o lib/api-types.ts"
+    "gen:api": "cd ../web-service && uv run --no-active python -c 'import json, app.main as m; print(json.dumps(m.app.openapi()))' > ../web/openapi.json && cd ../web && openapi-typescript openapi.json -o lib/api-types.ts"
   },
   "dependencies": {
     "@pipecat-ai/client-js": "^1.19.0",

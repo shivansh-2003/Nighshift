@@ -129,7 +129,7 @@ PipelineTask(..., enable_tracing=True, enable_metrics=True, observers=[RTVIObser
 
 ```
 nightshift-webapp/
-  backend/
+  web-service/
     pyproject.toml            # uv
     alembic/                  # migrations
     app/
@@ -542,7 +542,7 @@ After every successful tool call, the handler pushes an RTVI server message (`RT
 - **API tests** against a real Postgres (testcontainers or the compose DB), with Alembic migrations applied.
 - **Internal API tests:** claim is atomic under concurrency (two workers, one wins), idempotent outcomes, no due check-ins returned for cancelled journeys.
 - **Voice tool tests:** call each tool handler directly with fake sessions; assert DB effects and the RTVI messages emitted.
-- **LLM eval script** (`backend/evals/journey_nlu.py`, not in CI by default): runs the utterances below through `gpt-6-luna` with the real prompt and tools, asserts the tool calls. Logs to Langfuse.
+- **LLM eval script** (`web-service/evals/journey_nlu.py`, not in CI by default): runs the utterances below through `gpt-6-luna` with the real prompt and tools, asserts the tool calls. Logs to Langfuse.
   - "I'm going from my office to home. It usually takes 45 minutes. Call me every 15 minutes. If I don't respond after two attempts, notify my sister and share my last known location." → interval 15, retries 2, contact sister, duration 45, count missing.
   - "I'm travelling home. It will take around 40 minutes. Call me every 10 minutes."
   - "My cab is taking a different road. Give me 20 more minutes, and if I don't answer, call my sister." → `report_route_change`, `extend_eta 20` applied now, `set_escalation_contact` proposed.
@@ -559,7 +559,7 @@ Build and demo each milestone before the next.
 
 ### M0. Skeleton
 - Monorepo layout, `docker-compose.yml` with Postgres 17, FastAPI app with `/healthz`, Alembic, Next.js app, `.env.example`, README, CI running.
-- **Done when:** `docker compose up -d && cd backend && uv run alembic upgrade head && uv run fastapi dev` and `cd web && pnpm dev` both run, and CI is green.
+- **Done when:** `docker compose up -d && cd web-service && uv run alembic upgrade head && uv run fastapi dev` and `cd web && pnpm dev` both run, and CI is green.
 
 ### M1. Sign-in and profile
 - `AuthProvider` + first-party auth (or the chosen provider), sign-up, sign-in, sign-out, refresh, `me`, CSRF, rate limiting. Profile page with phone (E.164 validation), timezone (auto-detected), language, location-sharing choice, notification channels, escalation preference.

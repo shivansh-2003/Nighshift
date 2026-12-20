@@ -17,13 +17,15 @@ jobs:
         env: { POSTGRES_USER: nightshift, POSTGRES_PASSWORD: nightshift, POSTGRES_DB: nightshift }
         ports: ["5432:5432"]
         options: --health-cmd "pg_isready -U nightshift" --health-interval 2s --health-retries 30
-    defaults: { run: { working-directory: backend } }
+    defaults: { run: { working-directory: web-service } }
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked
       - run: uv run ruff check . && uv run ruff format --check .
-      - run: uv run mypy app/domain app/observability.py
+      - run: uv run mypy app/domain app/core/observability.py app/relay.py
+      - name: Migrations build the schema the models describe
+        run: uv run alembic upgrade head && uv run alembic check
       - run: uv run pytest -q
 
   web:
@@ -43,9 +45,10 @@ jobs:
         with: { node-version: 24 }
       - run: corepack enable
       - name: Start the API
-        working-directory: backend
+        working-directory: web-service
         run: |
           uv sync --locked
+          uv run alembic upgrade head
           uv run uvicorn app.main:app --port 8000 > api.log 2>&1 &
       - working-directory: web
         run: |
@@ -55,7 +58,7 @@ jobs:
           pnpm exec playwright install --with-deps chromium
           pnpm e2e
       - if: failure()
-        run: cat backend/api.log
+        run: cat web-service/api.log
       - if: failure()
         uses: actions/upload-artifact@v5
         with: { name: playwright-traces, path: web/test-results }

@@ -27,7 +27,7 @@ Spec §0.6 says not to invent safety behaviour. These are the places where the s
 
 ## API and auth
 
-- First-party auth only, with no `AuthProvider` interface yet. `app/auth.py` (`current_user`, `start_session`) and `api/account.py` are the swap point; an interface with one implementation is premature. `AUTH_PROVIDER`, `SUPABASE_JWKS_URL` and `CLERK_JWKS_URL` were left out of `.env.example` for the same reason.
+- First-party auth only, with no `AuthProvider` interface yet. `app/core/auth.py` (`current_user`, `start_session`) and `api/account.py` are the swap point; an interface with one implementation is premature. `AUTH_PROVIDER`, `SUPABASE_JWKS_URL` and `CLERK_JWKS_URL` were left out of `.env.example` for the same reason.
 - Emails are lowercased on the way in instead of using `citext`, which saves a Postgres extension.
 - IDs are `uuid4`, because Postgres 17 has no built-in uuid7 and order comes from timestamps anyway.
 - The auth rate limit is in memory (`AUTH_RATE_LIMIT_PER_MIN`, default 10). That's fine for one instance; move it to Postgres or Redis when running several.
@@ -47,7 +47,7 @@ Spec §0.6 says not to invent safety behaviour. These are the places where the s
 - `pool_pre_ping` stays on, because Neon drops connections when an idle compute suspends. In practice the 30 s worker keeps the compute awake, so it bills as always-on.
 - One `.env` at the repo root, found by absolute path, so `pytest`, scripts and the server read the same file from any directory. Real environment variables win. The web app's single setting (`API_ORIGIN`) stays in Next's own env files, since Next only reads its own directory.
 - Tests use `TEST_DATABASE_URL` only (environment variable, then `.env`) and never `DATABASE_URL`, because they truncate every table.
-- `backend/requirements.txt` is exported from `uv.lock` (pinned, with hashes) for pip-based installs. `uv.lock` stays the source of truth, and CI fails if the export is stale.
+- `web-service/requirements.txt` is exported from `uv.lock` (pinned, with hashes) for pip-based installs. `uv.lock` stays the source of truth, and CI fails if the export is stale.
 
 ## Language
 
@@ -60,11 +60,11 @@ Spec §0.6 says not to invent safety behaviour. These are the places where the s
 
 ## Schema
 
-- **No migration tool.** Tables, enums, constraints and indexes are created from the models in `app/models.py` by `create_tables()` at startup (and in the test fixtures). It creates only what's missing and never alters an existing table, so after changing a column on a database that already has data, change that table by hand. This was the product owner's instruction, and the spec's Alembic requirement no longer applies.
+- **Alembic owns the schema** (`web-service/migrations`, `alembic upgrade head`; Render runs it before each deploy). This reverses the earlier "no migration tool" decision, because the voice service needs new columns on tables that already hold data. `0001` is the baseline of the old `create_all` schema: on a database that already has the tables, run `alembic stamp 0001` once. `create_tables()` remains for tests only (the fixture drops and recreates, since `create_all` never alters a table). CI runs `alembic upgrade head && alembic check` on an empty database, so a model change without a migration fails.
 
 ## Observability
 
-- **The Langfuse SDK, not a hand-built OTLP exporter.** `app/observability.py` creates one `Langfuse` client, which registers the OpenTelemetry tracer provider that Pipecat's tracing already writes to. Spans export through Langfuse's own exporter, and the SDK supplies trace attributes, masking, flushing and experiments. Langfuse's docs recommend the SDK over raw OTel for Python.
+- **The Langfuse SDK, not a hand-built OTLP exporter.** `app/core/observability.py` creates one `Langfuse` client, which registers the OpenTelemetry tracer provider that Pipecat's tracing already writes to. Spans export through Langfuse's own exporter, and the SDK supplies trace attributes, masking, flushing and experiments. Langfuse's docs recommend the SDK over raw OTel for Python.
 - **Pipecat spans are allowed through explicitly.** Langfuse 5 exports only its own spans, spans with `gen_ai.*` attributes and known LLM instrumentations by default. Pipecat isn't on that list, so its conversation and turn spans (the trace's skeleton) were dropped. `should_export_span` adds the `pipecat` scopes, and a test fails without it.
 - **Trace attributes come from `propagate_attributes`, not Pipecat's `additional_span_attributes`.** It wraps the pipeline run, so every span in the session gets the user id, session id, trace name, tags and metadata. With Pipecat's option, only the conversation span would have them.
 - **Phone numbers are masked at export** (`mask_otel_spans`) across every attribute of every span, using libphonenumber's matcher. Region `IN` is assumed for numbers without a country code. This catches numbers a traveller says, which STT puts in transcripts. If masking fails, Langfuse drops the batch, so it fails closed. Numbers spoken as words aren't caught.
@@ -102,3 +102,10 @@ Spec §0.6 says not to invent safety behaviour. These are the places where the s
 - The sticky scroll scene is a simple three-card reveal.
 - Not built: trusted-contact invitation (iteration 4), `/how-it-works`, Privacy and Terms pages.
 - To test without touching real data: run a second API and web build, then `WEB_URL=… API_ORIGIN=… pnpm e2e`.
+
+## Voice-service plumbing, 20 Dec 2026
+
+- **Outbox rows are the stream events.** `events.outbox` writes `{type, journey_id, check_in_id, version, occurred_at, attempt}`; `event_id` is the row id. The old `status` and SOS `note` were dropped from payloads: events carry ids, and the consumer re-reads `call-context`.
+- **`checkin.due` comes from the 30 s tick**, one row per `(check_in_id, attempt)` by a partial unique index, inserted with `ON CONFLICT DO NOTHING`. A claim lease that expires puts the check-in back to `pending` without a new event, so the poll on `/checkins/due` stays the safety net.
+- **A retry is a claim on the same check-in.** Claiming a missed check-in (retries left, gap passed) sets `attempt + 1` and clears `outcome_at`, so the new attempt can post its own outcome. Earlier attempts live only in the journey's events.
+- **The relay runs in the API process**, once a second under its own advisory lock, only when `REDIS_URL` is set. It is separate from the 30 s tick so an SOS isn't delayed by up to 30 s. At-least-once; consumers dedupe on `event_id`.

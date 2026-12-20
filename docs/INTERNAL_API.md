@@ -29,11 +29,11 @@ Every error is RFC 9457 `application/problem+json`. `status` is always the HTTP 
 
 ## The loop
 
-1. Poll `GET /checkins/due?before=<now>`. Only check-ins that are `pending` and belong to `active` journeys come back.
+1. Wake on a `checkin.due` stream event (see **Stream events**), and also poll `GET /checkins/due?before=<now>` as a safety net. It returns `pending` check-ins that are due and **retries that are due** (below), on `active` journeys only.
 2. `POST /checkins/{id}/claim`. If you get `409`, another worker has it; move on.
 3. Re-read `GET /journeys/{journey_id}/call-context`. **Skip the call** if `status` isn't `active` or this check-in's status in `checkins` isn't `claimed`; it may have been superseded by a reschedule.
 4. `POST /checkins/{id}/started` with your call id once you dial.
-5. `POST /checkins/{id}/outcome`. **Retries are yours:** on `no_answer` or `unreachable`, wait `retry_policy.retry_gap_min` and call again, posting the next outcome on the **same check-in** with `attempt` + 1, up to `retry_policy.retry_attempts` retries.
+5. `POST /checkins/{id}/outcome`. **Retries are claimed like first calls:** after a `no_answer`, `unreachable`, `failed` or `uncertain` outcome, the check-in comes back from `/checkins/due` (and a `checkin.due` event with `attempt` + 1 is sent) once `retry_policy.retry_gap_min` has passed, until `retry_policy.retry_attempts` retries are used. Claim it again (the server moves it to `attempt` + 1), post `started`, then post the outcome with that `attempt`. So a crash between attempts loses nothing.
 6. All attempts missed, or the traveller asked for help: `POST /journeys/{id}/escalate`, then notify the contact and log what you did with `POST /journeys/{id}/events`.
 7. Pull `GET /outbox?after=<last id>` to learn about reschedules, cancellations and SOS without waiting for the next poll.
 
@@ -42,14 +42,14 @@ A claim lease that runs out (`lease_sec`, default 60) returns the check-in to `p
 `scripts/fake_calling_service.py` runs this loop with random outcomes:
 
 ```
-cd backend && uv run python scripts/fake_calling_service.py --token dev-token-1
+cd web-service && uv run python scripts/fake_calling_service.py --token dev-token-1
 ```
 
 ## Check-ins
 
 ### `GET /checkins/due?before=<ISO 8601>&limit=50`
 
-`limit` 1–200. Ordered by `due_at`.
+`limit` 1–200. Ordered by `due_at`. Returns two kinds of row on `active` journeys: `pending` check-ins with `due_at <= before`, and missed check-ins (`status` `no_answer`, `unreachable`, `failed` or `uncertain`) with `attempt < retry_attempts` and `outcome_at + retry_gap_min <= before`. For the second kind, `attempt` is the attempt that **just failed**; the call you make is `attempt + 1`.
 
 ```json
 [
@@ -74,7 +74,7 @@ cd backend && uv run python scripts/fake_calling_service.py --token dev-token-1
 { "worker_id": "caller-1", "lease_sec": 60 }
 ```
 
-`lease_sec` 10–900. The claim is atomic (`SELECT … FOR UPDATE SKIP LOCKED`): two workers racing for the same check-in get one `200` and one `409`. It returns the check-in with `status: "claimed"`, `claimed_by` and `lease_expires_at`. You also get `409` if the journey is no longer active.
+`lease_sec` 10–900. A `pending` check-in or a missed one whose retry is due can be claimed; a retry claim sets `attempt` to `attempt + 1` and clears `outcome_at`. The claim is atomic (`SELECT … FOR UPDATE SKIP LOCKED`): two workers racing for the same check-in get one `200` and one `409`. It returns the check-in with `status: "claimed"`, `claimed_by` and `lease_expires_at`. You also get `409` if the journey is no longer active.
 
 ### `POST /checkins/{id}/started`
 
@@ -224,6 +224,24 @@ Body optional. Records the SOS on the journey and emits `sos.requested`. It **do
 { "recorded": true, "message": "SOS recorded." }
 ```
 
+## Stream events
+
+Every outbox row is one event. The same JSON comes from `GET /outbox` (`payload`) and from the Redis relay (below).
+
+| Field | Notes |
+|---|---|
+| `event_id` | The outbox row `id`. Dedupe on it: delivery is at least once. In `GET /outbox` it is the item's `id`. |
+| `type` | `checkin.due`, `journey.updated`, `journey.cancelled`, `checkins.rescheduled` or `sos.requested` |
+| `journey_id` | uuid |
+| `check_in_id` | uuid, only on `checkin.due`; otherwise `null` |
+| `version` | `journeys.version` when the event was written |
+| `occurred_at` | ISO 8601, UTC |
+| `attempt` | Attempt to dial, only on `checkin.due` (0 first call, 1 first retry, ...); otherwise `null` |
+
+Events carry ids and a version, never journey details: re-read `call-context` before acting. Fields are only ever added.
+
+**Redis Streams (when `REDIS_URL` is set).** The API's relay copies undelivered rows, oldest first, to `voice:sos` (`sos.requested`) or `voice:checkins` (everything else), roughly once a second, and marks a row delivered only after Redis accepted it. If Redis is down the rows wait in Postgres. Stream fields are the table above as strings (`null` is an empty string). `checkin.due` is written by the scheduler once per `(check_in_id, attempt)`; if a claim lease expires, the check-in goes back to `pending` without a new event, so keep polling `/checkins/due`.
+
 ## Outbox
 
 ### `GET /outbox?after=<id>&limit=100`
@@ -232,14 +250,15 @@ Body optional. Records the SOS on the journey and emits `sos.requested`. It **do
 
 ```json
 [
-  { "id": 125, "topic": "checkins.rescheduled", "payload": { "journey_id": "bcf00a25-…" }, "created_at": "…" },
-  { "id": 126, "topic": "sos.requested", "payload": { "journey_id": "bcf00a25-…", "note": "Said 'help' on the call" }, "created_at": "…" },
-  { "id": 127, "topic": "journey.updated", "payload": { "journey_id": "bcf00a25-…", "status": "escalated", "version": 4 }, "created_at": "…" }
+  { "id": 125, "topic": "checkins.rescheduled", "payload": { "type": "checkins.rescheduled", "journey_id": "bcf00a25-…", "check_in_id": null, "version": 3, "occurred_at": "…", "attempt": null }, "created_at": "…" },
+  { "id": 126, "topic": "sos.requested", "payload": { "type": "sos.requested", "journey_id": "bcf00a25-…", "check_in_id": null, "version": 3, "occurred_at": "…", "attempt": null }, "created_at": "…" },
+  { "id": 127, "topic": "checkin.due", "payload": { "type": "checkin.due", "journey_id": "bcf00a25-…", "check_in_id": "60295266-…", "version": 3, "occurred_at": "…", "attempt": 1 }, "created_at": "…" }
 ]
 ```
 
 | Topic | When | What to do |
 |---|---|---|
+| `checkin.due` | A check-in is due, or a retry is due | Claim it (see the loop) |
 | `journey.updated` | Any change to a journey (status, ETA, contact…) | Re-read `call-context` before the next call |
 | `checkins.rescheduled` | Future check-ins were replaced (ETA, interval, pause) | Drop any queued call for a check-in that's now `superseded` |
 | `journey.cancelled` | Traveller cancelled | Place no more calls for it |

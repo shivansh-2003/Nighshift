@@ -9,7 +9,7 @@ services:
     ports: ["5432:5432"]
     volumes:
       - db:/var/lib/postgresql/data
-      - ./backend/scripts/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
+      - ./web-service/scripts/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nightshift"]
       interval: 2s

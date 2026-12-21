@@ -1,0 +1,221 @@
+{
+  "checkin": {
+    "purpose": "checkin",
+    "callContext": {
+      "journey_id": "00000000-0000-4000-8000-346041754547",
+      "version": 2,
+      "status": "active",
+      "traveller": {
+        "name": "Asha Verma",
+        "language": "en",
+        "timezone": "Asia/Kolkata",
+        "phone_e164": "+12025550100"
+      },
+      "origin_label": "Office",
+      "destination_label": "Home",
+      "expected_arrival_at": "2026-12-21T17:00:00+00:00",
+      "last_confirmed_checkin_at": "2026-12-21T16:15:00+00:00",
+      "escalation_contact": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "Priya Sharma",
+        "phone_e164": "+12025550101",
+        "relationship": "sister",
+        "consent_status": null
+      },
+      "retry_policy": {
+        "retry_attempts": 2,
+        "retry_gap_min": 3
+      },
+      "travel_mode": "cab",
+      "checkins": [
+        {
+          "id": "00000000-0000-4000-8000-000000000011",
+          "seq": 1,
+          "due_at": "2026-12-21T16:15:00+00:00",
+          "status": "confirmed_safe"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000012",
+          "seq": 2,
+          "due_at": "2026-12-21T16:30:00+00:00",
+          "status": "claimed"
+        }
+      ],
+      "recent_events": [
+        {
+          "occurred_at": "2026-12-21T16:00:00+00:00",
+          "kind": "journey_confirmed",
+          "summary": "Journey from Office to Home confirmed.",
+          "provenance": "user_confirmed"
+        }
+      ]
+    },
+    "extras": {}
+  },
+  "hesitant": {
+    "purpose": "checkin",
+    "callContext": {
+      "journey_id": "00000000-0000-4000-8000-308755350068",
+      "version": 2,
+      "status": "active",
+      "traveller": {
+        "name": "Ravi Menon",
+        "language": "en",
+        "timezone": "Asia/Kolkata",
+        "phone_e164": "+12025550100"
+      },
+      "origin_label": "Library",
+      "destination_label": "Hostel",
+      "expected_arrival_at": "2026-12-21T17:00:00+00:00",
+      "last_confirmed_checkin_at": "2026-12-21T16:15:00+00:00",
+      "escalation_contact": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "Meena Menon",
+        "phone_e164": "+12025550101",
+        "relationship": "mother",
+        "consent_status": null
+      },
+      "retry_policy": {
+        "retry_attempts": 2,
+        "retry_gap_min": 3
+      },
+      "travel_mode": "walk",
+      "checkins": [
+        {
+          "id": "00000000-0000-4000-8000-000000000011",
+          "seq": 1,
+          "due_at": "2026-12-21T16:15:00+00:00",
+          "status": "confirmed_safe"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000012",
+          "seq": 2,
+          "due_at": "2026-12-21T16:30:00+00:00",
+          "status": "claimed"
+        }
+      ],
+      "recent_events": [
+        {
+          "occurred_at": "2026-12-21T16:00:00+00:00",
+          "kind": "journey_confirmed",
+          "summary": "Journey from Library to Hostel confirmed.",
+          "provenance": "user_confirmed"
+        }
+      ]
+    },
+    "extras": {
+      "speechProfile": "hesitant"
+    }
+  },
+  "sos": {
+    "purpose": "sos",
+    "callContext": {
+      "journey_id": "00000000-0000-4000-8000-374148702459",
+      "version": 2,
+      "status": "active",
+      "traveller": {
+        "name": "Neha Kapoor",
+        "language": "en",
+        "timezone": "Asia/Kolkata",
+        "phone_e164": "+12025550100"
+      },
+      "origin_label": "Metro station",
+      "destination_label": "Home",
+      "expected_arrival_at": "2026-12-21T17:00:00+00:00",
+      "last_confirmed_checkin_at": "2026-12-21T16:15:00+00:00",
+      "escalation_contact": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "Arjun Kapoor",
+        "phone_e164": "+12025550101",
+        "relationship": "brother",
+        "consent_status": null
+      },
+      "retry_policy": {
+        "retry_attempts": 2,
+        "retry_gap_min": 3
+      },
+      "travel_mode": "auto",
+      "checkins": [
+        {
+          "id": "00000000-0000-4000-8000-000000000011",
+          "seq": 1,
+          "due_at": "2026-12-21T16:15:00+00:00",
+          "status": "confirmed_safe"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000012",
+          "seq": 2,
+          "due_at": "2026-12-21T16:30:00+00:00",
+          "status": "claimed"
+        }
+      ],
+      "recent_events": [
+        {
+          "occurred_at": "2026-12-21T16:28:00+00:00",
+          "kind": "help_requested",
+          "summary": "Traveller asked for help.",
+          "provenance": "user_reported"
+        }
+      ]
+    },
+    "extras": {
+      "safeWord": "pineapple"
+    }
+  },
+  "contactAlert": {
+    "purpose": "contact_alert",
+    "callContext": {
+      "journey_id": "00000000-0000-4000-8000-346041754547",
+      "version": 2,
+      "status": "escalated",
+      "traveller": {
+        "name": "Asha Verma",
+        "language": "en",
+        "timezone": "Asia/Kolkata",
+        "phone_e164": "+12025550100"
+      },
+      "origin_label": "Office",
+      "destination_label": "Home",
+      "expected_arrival_at": "2026-12-21T17:00:00+00:00",
+      "last_confirmed_checkin_at": "2026-12-21T16:15:00+00:00",
+      "escalation_contact": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "Priya Sharma",
+        "phone_e164": "+12025550101",
+        "relationship": "sister",
+        "consent_status": null
+      },
+      "retry_policy": {
+        "retry_attempts": 2,
+        "retry_gap_min": 3
+      },
+      "travel_mode": "cab",
+      "checkins": [
+        {
+          "id": "00000000-0000-4000-8000-000000000011",
+          "seq": 1,
+          "due_at": "2026-12-21T16:15:00+00:00",
+          "status": "confirmed_safe"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000012",
+          "seq": 2,
+          "due_at": "2026-12-21T16:30:00+00:00",
+          "status": "no_answer"
+        }
+      ],
+      "recent_events": [
+        {
+          "occurred_at": "2026-12-21T16:40:00+00:00",
+          "kind": "escalated",
+          "summary": "Escalated after missed check-ins.",
+          "provenance": "system_generated"
+        }
+      ]
+    },
+    "extras": {
+      "reason": "missed_checkins",
+      "smsSentAt": "2026-12-21T16:41:00+00:00"
+    }
+  }
+}

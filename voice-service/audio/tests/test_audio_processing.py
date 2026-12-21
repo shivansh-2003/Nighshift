@@ -8,9 +8,12 @@ pytest.importorskip("pipecat")
 
 from pipecat.frames.frames import EndFrame, TTSSpeakFrame  # noqa: E402
 
-from audio_processing import AudioHooks, AudioProcessing, AudioState, TranscriptTurnStartStrategy  # noqa: E402
-from audio_settings import AudioSettings  # noqa: E402
-from classifiers import CallerCheck, SilenceOutcome  # noqa: E402
+from audio.logic.caller import CallerCheck
+from audio.logic.silence import SilenceOutcome
+from audio.pipeline.hooks import AudioHooks  # noqa: E402
+from audio.pipeline.layer import AudioProcessing  # noqa: E402
+from audio.pipeline.turn import TranscriptTurnStartStrategy  # noqa: E402
+from audio.settings.audio import AudioSettings
 
 
 class FakeWorker:
@@ -22,7 +25,9 @@ class FakeWorker:
 
 
 def make(purpose="checkin", **hooks):
-    audio = AudioProcessing(AudioSettings.for_call({"call_type": purpose}), hooks=AudioHooks(**hooks), assemblyai_api_key="x")
+    audio = AudioProcessing(
+        AudioSettings.for_call({"call_type": purpose}), hooks=AudioHooks(**hooks), assemblyai_api_key="x"
+    )
     audio._worker = FakeWorker()
     return audio
 
@@ -81,7 +86,7 @@ def test_voicemail_from_amd_ends_without_speaking():
 
 
 def test_emergency_sets_flag_and_fires_hook():
-    from classifiers import EmergencyMatch
+    from audio.logic.emergency import EmergencyMatch
 
     got = []
 
@@ -125,7 +130,7 @@ from pipecat.processors.aggregators.llm_context import LLMContext  # noqa: E402
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair  # noqa: E402
 from pipecat.tests.utils import SleepFrame, run_test  # noqa: E402
 
-from audio_processing import AudioGuard  # noqa: E402
+from audio.pipeline.guard import AudioGuard  # noqa: E402
 
 
 def interim(text):
@@ -179,7 +184,10 @@ def test_wrong_person_from_final_transcript():
         audio = make("checkin", on_voicemail=on_voicemail)
         await run_test(
             AudioGuard(audio),
-            frames_to_send=[TranscriptionFrame(text="sorry, wrong number", user_id="u", timestamp="t"), SleepFrame(0.1)],
+            frames_to_send=[
+                TranscriptionFrame(text="sorry, wrong number", user_id="u", timestamp="t"),
+                SleepFrame(0.1),
+            ],
         )
         await audio.hooks_runner.drain()
         return audio
@@ -187,3 +195,42 @@ def test_wrong_person_from_final_transcript():
     audio = asyncio.run(run())
     assert got and got[0].verdict == "wrong_person"
     assert audio.state.user_has_spoken
+
+
+# ---- what the agent layer needs ---------------------------------------------------------
+
+
+def test_pause_silence_holds_prompts_then_asks():
+    async def run():
+        audio = make("contact_alert")
+        audio.pause_silence(0.05)
+        await audio.handle_silence()
+        during = len(audio._worker.frames)
+        await asyncio.sleep(0.1)
+        return during, audio
+
+    during, audio = asyncio.run(run())
+    assert during == 0
+    assert [f.text for f in audio._worker.frames] == ["Are you there?"]
+
+
+def test_user_turn_ends_the_pause():
+    async def run():
+        audio = make("contact_alert")
+        audio.pause_silence(0.05)
+        audio.resume_silence()
+        await asyncio.sleep(0.1)
+        return audio
+
+    assert asyncio.run(run())._worker.frames == []
+
+
+def test_hold_expiring_mid_sentence_does_not_talk_over_the_caller():
+    async def run():
+        audio = make("contact_alert")
+        audio.state.user_turn_open = True
+        audio.pause_silence(0.02)
+        await asyncio.sleep(0.06)
+        return audio
+
+    assert asyncio.run(run())._worker.frames == []

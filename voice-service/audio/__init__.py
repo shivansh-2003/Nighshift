@@ -1,15 +1,16 @@
-"""NightShift voice service: audio processing layer (English only)."""
+"""NightShift voice service: audio processing layer (English only).
 
-from .audio_settings import AudioSettings
-from .classifiers import (
-    CallerCheck,
-    Decision,
-    EmergencyMatch,
-    SilenceAction,
-    SilenceMonitor,
-    SilenceOutcome,
-    TurnLatency,
-)
+settings/   AudioSettings, presets, word lists       (no Pipecat)
+logic/      pure decisions: emergency, silence, ...  (no Pipecat)
+pipeline/   the Pipecat processors and the layer     (import audio.pipeline)
+"""
+
+from audio.logic.caller import CallerCheck
+from audio.logic.decision import Decision
+from audio.logic.emergency import EmergencyMatch
+from audio.logic.latency import TurnLatency
+from audio.logic.silence import SilenceAction, SilenceMonitor, SilenceOutcome
+from audio.settings import AudioSettings
 
 __all__ = [
     "AudioSettings",
@@ -21,5 +22,3 @@ __all__ = [
     "SilenceOutcome",
     "TurnLatency",
 ]
-# AudioProcessing needs Pipecat; import it explicitly:
-#   from audio.audio_processing import AudioProcessing, AudioHooks

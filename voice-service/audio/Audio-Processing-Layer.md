@@ -6,9 +6,10 @@ English only for now. Multilingual, Hindi and Hinglish are out of scope for this
 
 | File | What it holds |
 |---|---|
-| `audio_processing.py` | `AudioProcessing` (the layer), `AudioHooks`, `AudioState`, `TranscriptTurnStartStrategy`, `TurnSafeSTT`, `AudioGuard`, `TraceObserver`, `session_log` |
-| `audio_settings.py` | `AudioSettings` (the dynamic settings), call-purpose and speech-profile presets, default word lists |
-| `classifiers.py` | Pure logic with no Pipecat: backchannel, emergency, echo, voicemail and wrong person, the silence state machine, latency tracking |
+| `settings/` | `AudioSettings` (`audio.py`), call-purpose and speech-profile presets (`presets.py`), default word lists (`words.py`). No Pipecat |
+| `logic/` | Pure decisions, no Pipecat: `text.py`, `emergency.py`, `echo.py`, `decision.py`, `caller.py`, `silence.py`, `latency.py` |
+| `pipeline/layer.py` | `AudioProcessing` (the layer): state and event wiring. Its methods are split into `builders.py` (the Pipecat pieces) and `control.py` (greet, say, emergency, silence, end of call) |
+| `pipeline/` (rest) | `hooks.py` (`AudioHooks`), `state.py`, `turn.py`, `stt.py`, `guard.py`, `observer.py`, `sessionlog.py` |
 | `example_browser.py` | A runnable browser test harness (SmallWebRTC, `http://localhost:7860/client`) |
 | `tests/` | 68 tests: the pure logic, the settings, and glue tests that push real frames through Pipecat processors |
 
@@ -29,7 +30,7 @@ transport  <->  audio processing  <->  agent processing  <->  context layer
 - **Agent processing** owns the LLM, the prompt, the tools and the conversation flow. Pipecat Flows or LangGraph is still undecided (split doc §5.7).
 - **Context layer** is the web app's `call-context` (journey, user, contacts, call purpose). It never touches audio.
 
-The agent builds an `AudioSettings` from the context layer at call start and hands it to `AudioProcessing`. The audio layer then gives the agent a small interface: state it can read (bot speaking, played words, emergency flag), hooks (`on_user_turn`, `on_interrupt`, `on_emergency`, `on_silence`, `on_voicemail`, `on_turn_metrics`, `on_error`, `on_call_end`) and actions (`say`, `end_call`, `on_amd_result`, `clear_emergency`).
+The agent builds an `AudioSettings` from the context layer at call start and hands it to `AudioProcessing`. The audio layer then gives the agent a small interface: state it can read (bot speaking, played words, emergency flag), hooks (`on_call_start`, `on_user_turn`, `on_interrupt`, `on_emergency`, `on_silence`, `on_voicemail`, `on_turn_metrics`, `on_error`, `on_call_end`) and actions (`say`, `end_call`, `pause_silence`, `on_amd_result`, `clear_emergency`).
 
 ### 0.1 Full audio pipeline
 
@@ -70,15 +71,21 @@ The pipeline, in code (see `example_browser.py`):
 ```python
 audio = AudioProcessing(AudioSettings.for_call(call_context), hooks=AudioHooks(on_emergency=...))
 user_agg, assistant_agg = LLMContextAggregatorPair(context, user_params=audio.user_aggregator_params())
-pipeline = Pipeline([
-    transport.input(), *audio.input_processors(),   # STT, AudioGuard
-    user_agg, llm,                                  # agent layer
-    *audio.output_processors(),                     # TTS
-    transport.output(), assistant_agg,
-])
+pipeline = Pipeline(
+    [
+        transport.input(),
+        *audio.input_processors(),  # STT, AudioGuard
+        user_agg,
+        llm,  # agent layer
+        *audio.output_processors(),  # TTS
+        transport.output(),
+        assistant_agg,
+    ]
+)
 worker = PipelineWorker(pipeline, params=audio.pipeline_params(), observers=[audio.observer(transport.output())])
-audio.attach(worker=worker, transport=transport, user_aggregator=user_agg,
-             assistant_aggregator=assistant_agg, context=context)
+audio.attach(
+    worker=worker, transport=transport, user_aggregator=user_agg, assistant_aggregator=assistant_agg, context=context
+)
 ```
 
 ---
@@ -511,7 +518,7 @@ flowchart TB
 
 **Purpose.** End calls on purpose (done, voicemail, no response, max length, failure) without cutting off the last sentence, and always tidy up.
 
-**How it works.** `end_call(reason, goodbye=True)` is idempotent. It sets `state.end_reason`, stops the silence monitor, and queues an optional goodbye `TTSSpeakFrame` followed by `EndFrame`. `EndFrame` flushes queued frames first, so the goodbye plays. On Twilio the serializer then hangs up. On `on_client_disconnected`, `cleanup()` cancels the max-duration timer, fires `on_call_end(reason)`, waits up to 2 s for hooks to finish, logs a summary (reason, emergency flag, silence history), and the worker is cancelled (bot.py).
+**How it works.** `end_call(reason, goodbye=True)` is idempotent. If the STT or TTS provider can no longer work (bad key, repeated failures, no fallback), `fail_call()` ends the call with reason `audio_failure:...`. It sets `state.end_reason`, stops the silence monitor, and queues an optional goodbye `TTSSpeakFrame` followed by `EndFrame`. `EndFrame` flushes queued frames first, so the goodbye plays. On Twilio the serializer then hangs up. On `on_client_disconnected`, `cleanup()` cancels the max-duration timer, fires `on_call_end(reason)`, waits up to 2 s for hooks to finish, logs a summary (reason, emergency flag, silence history), and the worker is cancelled (bot.py).
 
 ```mermaid
 sequenceDiagram
@@ -597,11 +604,12 @@ classDiagram
 | Hook | `on_user_turn(text)` | final text of each user turn |
 | Hook | `on_interrupt(words)` | bot cut off; words played before the cut |
 | Hook | `on_emergency(EmergencyMatch)` | at once, before end of turn |
+| Hook | `on_call_start()` | connected, greeting queued |
 | Hook | `on_silence(SilenceAction)` | each prompt, and the give-up with its outcome |
 | Hook | `on_voicemail(CallerCheck)` | voicemail (AMD or transcript) or wrong person |
 | Hook | `on_turn_metrics(TurnLatency)` | once per turn |
 | Hook | `on_error(service, msg)`, `on_call_end(reason)` | provider trouble, end of call |
-| Agent calls | `say(text)`, `end_call(reason)`, `fail_call(msg)`, `clear_emergency()` | |
+| Agent calls | `say(text)`, `end_call(reason)`, `pause_silence(seconds)`, `fail_call(msg)`, `clear_emergency()` | |
 | Voice service calls | `on_amd_result(answered_by)` | from the Twilio status callback |
 
 Hooks run as separate tasks, so a slow hook never stalls audio.

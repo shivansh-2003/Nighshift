@@ -8,6 +8,8 @@ from sqlalchemy import ColumnElement, and_, case, exists, func, or_, select, upd
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import metrics
+from app.core.config import settings
 from app.core.errors import Conflict, Invalid, NotFound
 from app.domain.contacts import get_contact
 from app.domain.events import event_payload, local_time, record
@@ -108,10 +110,16 @@ async def _get(db: AsyncSession, checkin_id: uuid.UUID, *, skip_locked: bool = F
     return checkin
 
 
+async def journeyOf(db: AsyncSession, checkin: CheckIn) -> Journey:
+    journey = await db.get(Journey, checkin.journey_id)
+    if not journey:
+        raise NotFound("Journey not found.")
+    return journey
+
+
 async def claim(db: AsyncSession, checkin_id: uuid.UUID, worker_id: str, lease_sec: int) -> CheckIn:
     checkin = await _get(db, checkin_id, skip_locked=True)
-    journey = await db.get(Journey, checkin.journey_id)
-    assert journey
+    journey = await journeyOf(db, checkin)
     t = now()
     retry = checkin.status in MISSED
     if checkin.status != C.pending and not retry:
@@ -120,6 +128,8 @@ async def claim(db: AsyncSession, checkin_id: uuid.UUID, worker_id: str, lease_s
         raise Conflict(
             f"The journey is {journey.status.value}; don't call.", journey_status=journey.status.value
         )
+    if not retry and checkin.due_at > t:
+        raise Conflict("This check-in isn't due yet.", due_at=checkin.due_at.isoformat())
     if retry:
         gap = timedelta(minutes=journey.retry_gap_min or 0)
         if (
@@ -162,8 +172,12 @@ async def record_outcome(
     checkin = await _get(db, checkin_id)
     if checkin.outcome_at and (checkin.attempt, checkin.status) == (attempt, status):
         return checkin
-    if checkin.status in (C.superseded, C.skipped):
-        raise Conflict(f"This check-in was {checkin.status.value}; the outcome wasn't recorded.")
+    if checkin.status == C.superseded:
+        raise Conflict("This check-in was superseded; the outcome wasn't recorded.")
+    if checkin.status == C.pending:
+        raise Conflict("Claim the check-in before posting an outcome.")
+    # A skipped row means the journey ended while the call was claimed: the call still happened, so the
+    # outcome is stored (spec §7). It never changes the journey's status.
     if not checkin.outcome_at and attempt < checkin.attempt:
         raise Conflict("A newer attempt is already underway for this check-in.")
     if checkin.outcome_at and attempt <= checkin.attempt:
@@ -175,10 +189,10 @@ async def record_outcome(
         None,
     )
 
-    journey = await db.get(Journey, checkin.journey_id)
-    assert journey
+    journey = await journeyOf(db, checkin)
     user = await db.get(User, journey.user_id)
-    assert user
+    if not user:
+        raise NotFound("Traveller not found.")
     kind, provenance = EVENT_FOR.get(status, ("checkin_missed", Provenance.system_generated))
     record(
         db,
@@ -199,17 +213,21 @@ async def record_outcome(
 
 
 async def release_expired_leases(db: AsyncSession) -> None:
-    await db.execute(
+    result = await db.execute(
         update(CheckIn)
         .where(CheckIn.status == C.claimed, CheckIn.lease_expires_at < now())
         .values(status=C.pending, claimed_by=None, claimed_at=None, lease_expires_at=None)
     )
+    metrics.inc("leases_expired", getattr(result, "rowcount", 0) or 0)
 
 
 async def call_context(db: AsyncSession, journey: Journey) -> dict:
     """Everything the in-call agent needs, in one read."""
     user = await db.get(User, journey.user_id)
-    assert user and journey.escalation_contact_id
+    if not user:
+        raise NotFound("Traveller not found.")
+    if journey.status == JourneyStatus.draft or not journey.escalation_contact_id:
+        raise Conflict("This journey has no escalation contact yet, so there is nothing to call.")
     contact = await get_contact(db, user.id, journey.escalation_contact_id, include_deleted=True)
     checkins = await get_checkins(db, journey.id)
     confirmed = [c for c in checkins if c.status == C.confirmed_safe and c.outcome_at]
@@ -243,3 +261,35 @@ async def call_context(db: AsyncSession, journey: Journey) -> dict:
             for e in events
         ],
     }
+
+
+async def fail_stuck(db: AsyncSession) -> None:
+    """A call with no outcome after CHECKIN_STUCK_MIN is a crashed call: mark it failed (so it is
+    retried like any missed call) and say so in the log."""
+    cutoff = now() - timedelta(minutes=settings.checkin_stuck_min)
+    stuck = (
+        await db.scalars(
+            select(CheckIn)
+            .where(CheckIn.status == C.in_progress, CheckIn.updated_at < cutoff)
+            .with_for_update(skip_locked=True)
+        )
+    ).all()
+    metrics.inc("stuck_calls_failed", len(stuck))
+    for checkin in stuck:
+        journey = await journeyOf(db, checkin)
+        checkin.status, checkin.outcome_at = C.failed, now()
+        checkin.outcome_detail = {"reason": "no outcome reported", "stuck_min": settings.checkin_stuck_min}
+        record(
+            db,
+            journey,
+            "checkin_missed",
+            f"Check-in {checkin.seq} call never reported back and was marked failed.",
+            provenance=Provenance.system_generated,
+            actor=Actor.system,
+            data={
+                "checkin_id": str(checkin.id),
+                "status": "failed",
+                "attempt": checkin.attempt,
+                "stuck": True,
+            },
+        )

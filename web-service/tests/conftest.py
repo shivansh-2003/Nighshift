@@ -21,7 +21,7 @@ import httpx  # noqa: E402
 import pytest  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
-from app.core.auth import CSRF_COOKIE, CSRF_HEADER, auth_rate_limit  # noqa: E402
+from app.core.auth import CSRF_COOKIE, CSRF_HEADER  # noqa: E402
 from app.core.db import create_tables, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Base  # noqa: E402
@@ -41,7 +41,6 @@ async def clean_db() -> AsyncIterator[None]:
     tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
     async with engine.begin() as conn:
         await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
-    auth_rate_limit.hits.clear()
 
 
 def client() -> httpx.AsyncClient:

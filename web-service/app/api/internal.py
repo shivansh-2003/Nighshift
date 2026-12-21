@@ -9,10 +9,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query
 from sqlalchemy import select
 
+from app.api.idempotency import IdempotentRoute
 from app.api.journeys import detail_out, proposal_out
+from app.core import metrics
 from app.core.config import settings
 from app.core.db import DB
-from app.core.errors import NotFound, Unauthorized
+from app.core.errors import Conflict, NotFound, Unauthorized
 from app.domain import changes, checkins, journeys
 from app.domain.events import record
 from app.domain.nlu_types import JourneyChangeSet
@@ -41,7 +43,12 @@ def service_auth(authorization: Annotated[str | None, Header()] = None) -> None:
         raise Unauthorized("Invalid service token.")
 
 
-router = APIRouter(prefix="/internal/v1", tags=["internal"], dependencies=[Depends(service_auth)])
+router = APIRouter(
+    prefix="/internal/v1",
+    tags=["internal"],
+    dependencies=[Depends(service_auth)],
+    route_class=IdempotentRoute,
+)
 
 
 async def owned(db: DB, journey_id: uuid.UUID, *, lock: bool = False) -> tuple[Journey, User]:
@@ -63,7 +70,11 @@ async def due(db: DB, before: datetime, limit: Annotated[int, Query(ge=1, le=200
 
 @router.post("/checkins/{checkin_id}/claim", response_model=InternalCheckIn)
 async def claim(checkin_id: uuid.UUID, body: ClaimRequest, db: DB) -> CheckIn:
-    return await checkins.claim(db, checkin_id, body.worker_id, body.lease_sec)
+    try:
+        return await checkins.claim(db, checkin_id, body.worker_id, body.lease_sec)
+    except Conflict:
+        metrics.inc("claim_conflicts")  # expected low; a spike means duplicate consumers
+        raise
 
 
 @router.post("/checkins/{checkin_id}/started", response_model=InternalCheckIn)

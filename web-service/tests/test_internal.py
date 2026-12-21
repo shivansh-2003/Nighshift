@@ -1,14 +1,22 @@
 """M5 internal API for the calling service."""
 
 import asyncio
+import json
+import logging
+import uuid
 from datetime import UTC, datetime, timedelta
 
+import httpx
 from redis.exceptions import RedisError
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 
+from app.core.config import settings
 from app.core.db import SessionLocal
-from app.domain.checkins import emit_due, release_expired_leases
-from app.models import CheckIn
+from app.core.logs import JsonFormatter
+from app.domain import retention
+from app.domain.checkins import emit_due, fail_stuck, release_expired_leases
+from app.main import build
+from app.models import CheckIn, Journey, OutboxEvent
 from app.relay import relay
 from tests.conftest import add_contact, client, start_journey
 
@@ -45,6 +53,15 @@ async def test_due_claim_outcome_flow(asha, service):
     assert [c["seq"] for c in due] == [1, 2, 3]
 
     cid = due[0]["id"]
+    early = await service.post(f"{API}/checkins/{cid}/claim", json={"worker_id": "w1"})
+    assert early.status_code == 409 and "isn't due yet" in early.json()["detail"]
+    await make_due(jid)
+    assert (
+        await service.post(
+            f"{API}/checkins/{cid}/outcome",
+            json={"status": "no_answer", "attempt": 0, "occurred_at": datetime.now(UTC).isoformat()},
+        )
+    ).status_code == 409  # never claimed
     r = await service.post(f"{API}/checkins/{cid}/claim", json={"worker_id": "w1", "lease_sec": 30})
     assert r.json()["status"] == "claimed" and r.json()["claimed_by"] == "w1"
     taken = await service.post(f"{API}/checkins/{cid}/claim", json={"worker_id": "w2"})
@@ -309,3 +326,179 @@ async def test_relay_routes_topics_and_survives_redis_outage(asha, service):
     assert [n for n, f in sent if f["type"] == "sos.requested"] == ["voice:sos"]
     assert all(n == "voice:checkins" for n, f in sent if f["type"] != "sos.requested")
     assert len(sent) == total and all(f["event_id"] and f["journey_id"] == jid for _, f in sent)
+
+
+# --- safety rules, guards, idempotency, deployment split ---
+
+
+async def eventsOf(asha, jid: str, kind: str) -> list[dict]:
+    return [e for e in (await asha.get(f"/api/v1/journeys/{jid}")).json()["events"] if e["kind"] == kind]
+
+
+async def test_escalate_is_idempotent_for_the_same_reason(asha, service):
+    priya = await add_contact(asha)
+    jid = (await start_journey(asha, priya["id"]))["journey"]["id"]
+    first = await service.post(f"{API}/journeys/{jid}/escalate", json={"reason": "missed_checkins"})
+    again = await service.post(f"{API}/journeys/{jid}/escalate", json={"reason": "missed_checkins"})
+    assert first.status_code == again.status_code == 200 and again.json()["journey"]["status"] == "escalated"
+    assert len(await eventsOf(asha, jid, "escalated")) == 1
+    assert (await service.post(f"{API}/journeys/{jid}/escalate", json={"reason": "sos"})).status_code == 409
+
+
+async def test_sos_only_on_open_journeys_and_repeats_fold(asha, service):
+    priya = await add_contact(asha)
+    draft = (await asha.post("/api/v1/journeys/drafts", json={"origin_label": "A"})).json()["journey"]["id"]
+    refused = await asha.post(f"/api/v1/journeys/{draft}/sos", json={})
+    assert refused.status_code == 409 and "112" in refused.json()["detail"]
+
+    jid = (await start_journey(asha, priya["id"]))["journey"]["id"]
+    assert (await asha.post(f"/api/v1/journeys/{jid}/sos", json={})).status_code == 200
+    assert (await service.post(f"{API}/journeys/{jid}/sos", json={"note": "again"})).status_code == 200
+    sos = [r for r in (await service.get(f"{API}/outbox")).json() if r["topic"] == "sos.requested"]
+    assert len(sos) == 1 and sos[0]["payload"]["version"] >= 1  # the repeat is folded
+    helped = await eventsOf(asha, jid, "help_requested")
+    assert [e["data"]["folded"] for e in helped] == [False, True]  # but still logged
+
+    await asha.post(f"/api/v1/journeys/{jid}/complete")
+    assert (await asha.post(f"/api/v1/journeys/{jid}/sos", json={})).status_code == 409
+
+
+async def test_stuck_calls_fail_and_become_retryable(asha, service):
+    priya = await add_contact(asha)
+    jid = (await start_journey(asha, priya["id"]))["journey"]["id"]
+    await make_due(jid)
+    cid = (await service.get(f"{API}/checkins/due", params={"before": soon()})).json()[0]["id"]
+    await service.post(f"{API}/checkins/{cid}/claim", json={"worker_id": "w"})
+    await service.post(f"{API}/checkins/{cid}/started", json={"call_sid": "CA1"})
+    async with SessionLocal() as db, db.begin():
+        await fail_stuck(db)  # just started: left alone
+    assert (await service.get(f"{API}/journeys/{jid}/call-context")).json()["checkins"][0][
+        "status"
+    ] == "in_progress"
+    async with SessionLocal() as db, db.begin():
+        await db.execute(
+            update(CheckIn)
+            .where(CheckIn.id == cid)
+            .values(updated_at=datetime.now(UTC) - timedelta(minutes=20))
+        )
+        await fail_stuck(db)
+    assert (await service.get(f"{API}/journeys/{jid}/call-context")).json()["checkins"][0][
+        "status"
+    ] == "failed"
+    assert (await eventsOf(asha, jid, "checkin_missed"))[0]["data"]["stuck"] is True
+
+
+async def test_outcome_after_the_journey_ended_is_stored(asha, service):
+    priya = await add_contact(asha)
+    jid = (await start_journey(asha, priya["id"]))["journey"]["id"]
+    await make_due(jid)
+    cid = (await service.get(f"{API}/checkins/due", params={"before": soon()})).json()[0]["id"]
+    await service.post(f"{API}/checkins/{cid}/claim", json={"worker_id": "w"})
+    await asha.post(f"/api/v1/journeys/{jid}/complete")  # the traveller got home while the call was claimed
+    body = {"status": "confirmed_safe", "attempt": 0, "occurred_at": datetime.now(UTC).isoformat()}
+    r = await service.post(f"{API}/checkins/{cid}/outcome", json=body)
+    assert r.status_code == 200 and r.json()["status"] == "confirmed_safe"
+    assert (await asha.get(f"/api/v1/journeys/{jid}")).json()["journey"]["status"] == "completed"
+
+
+async def test_call_context_on_a_draft_is_409_not_500(asha, service):
+    draft = (await asha.post("/api/v1/journeys/drafts", json={"origin_label": "A"})).json()["journey"]["id"]
+    assert (await service.get(f"{API}/journeys/{draft}/call-context")).status_code == 409
+
+
+async def test_idempotency_key_replays_and_rejects_a_different_body(asha, service):
+    priya = await add_contact(asha)
+    jid = (await start_journey(asha, priya["id"]))["journey"]["id"]
+    ev = {"kind": "contact_sms_sent", "provenance": "system_generated", "summary": "SMS sent."}
+    headers = {"Idempotency-Key": "CA1:sms"}
+    first = await service.post(f"{API}/journeys/{jid}/events", json=ev, headers=headers)
+    again = await service.post(f"{API}/journeys/{jid}/events", json=ev, headers=headers)
+    assert first.status_code == again.status_code == 201 and again.headers["Idempotent-Replay"] == "true"
+    assert len(await eventsOf(asha, jid, "contact_sms_sent")) == 1
+    other = await service.post(
+        f"{API}/journeys/{jid}/events", json={**ev, "summary": "different"}, headers=headers
+    )
+    assert other.status_code == 422
+    await service.post(f"{API}/journeys/{jid}/events", json=ev)  # no key: not deduplicated
+    await service.post(f"{API}/journeys/{jid}/events", json=ev)
+    assert len(await eventsOf(asha, jid, "contact_sms_sent")) == 3
+
+    failing = {"Idempotency-Key": "CA1:bad"}
+    bad = {**ev, "kind": "x"}  # invalid: 422 is not stored, so a corrected retry can reuse the key
+    assert (await service.post(f"{API}/journeys/{jid}/events", json=bad, headers=failing)).status_code == 422
+    assert (await service.post(f"{API}/journeys/{jid}/events", json=ev, headers=failing)).status_code == 201
+
+
+async def test_each_deployment_serves_only_its_own_routes():
+    async def status(app, path, **kw):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            return (await c.get(path, **kw)).status_code
+
+    publicOnly, internalOnly = build(serveInternal=False), build(servePublic=False)
+    auth = {"headers": {"Authorization": "Bearer test-token"}}
+    assert await status(publicOnly, "/internal/v1/outbox", **auth) == 404
+    assert await status(internalOnly, "/internal/v1/outbox", **auth) == 200
+    assert await status(internalOnly, "/api/v1/auth/me") == 404
+    assert await status(publicOnly, "/api/v1/auth/me") == 401
+
+
+# --- observability and retention ---
+
+
+async def test_readyz_reports_outbox_lag_and_metrics_need_the_token(asha, service):
+    priya = await add_contact(asha)
+    jid = (await start_journey(asha, priya["id"]))["journey"]["id"]
+    await asha.post(f"/api/v1/journeys/{jid}/sos", json={})
+    async with client() as anonymous:
+        ready = await anonymous.get("/readyz")
+        assert (await anonymous.get("/metrics")).status_code == 401
+    assert ready.status_code == 200 and ready.json()["outbox"]["undelivered"] >= 2
+    assert ready.json()["outbox"]["oldest_sos_sec"] >= 0
+    await service.post(
+        f"{API}/checkins/{uuid.uuid4()}/claim", json={"worker_id": "w"}
+    )  # unknown: 404, not a conflict
+    cid = (await service.get(f"{API}/checkins/due", params={"before": soon()})).json()[0]["id"]
+    await service.post(
+        f"{API}/checkins/{cid}/claim", json={"worker_id": "w"}
+    )  # not due yet: counted conflict
+    text = (await service.get("/metrics")).text
+    assert "nightshift_outbox_undelivered" in text and "nightshift_claim_conflicts_total" in text
+
+
+def test_logs_are_json_with_phone_numbers_masked():
+    record = logging.LogRecord("t", logging.INFO, "f", 1, "called %s", ("+91 98765 43210",), None)
+    line = json.loads(JsonFormatter().format(record))
+    assert line["msg"] == "called [phone]" and line["level"] == "INFO" and "request_id" in line
+
+
+async def test_request_id_is_echoed(asha):
+    r = await asha.get("/healthz", headers={"X-Request-ID": "abc123"})
+    assert r.headers["x-request-id"] == "abc123"
+    assert len((await asha.get("/healthz")).headers["x-request-id"]) == 32
+
+
+async def test_retention_clears_old_call_detail_and_delivered_events(asha, monkeypatch):
+    priya = await add_contact(asha)
+    jid = (await start_journey(asha, priya["id"]))["journey"]["id"]
+    old = datetime.now(UTC) - timedelta(days=100)
+    async with SessionLocal() as db, db.begin():
+        await db.execute(
+            update(CheckIn)
+            .where(CheckIn.journey_id == jid, CheckIn.seq == 1)
+            .values(outcome_at=old, outcome_detail={"t": "hi"})
+        )
+        await db.execute(update(OutboxEvent).values(delivered_at=datetime.now(UTC) - timedelta(days=30)))
+        db.add(OutboxEvent(topic="journey.updated", payload={}))  # undelivered: must stay
+        await retention.purge(db)
+    async with SessionLocal() as db:
+        assert (
+            await db.scalar(select(CheckIn.outcome_detail).where(CheckIn.journey_id == jid, CheckIn.seq == 1))
+        ) is None
+        assert await db.scalar(select(func.count()).select_from(OutboxEvent)) == 1
+
+    await asha.post(f"/api/v1/journeys/{jid}/complete")
+    monkeypatch.setattr(settings, "journey_retention_days", 30)
+    async with SessionLocal() as db, db.begin():
+        await db.execute(update(Journey).where(Journey.id == jid).values(updated_at=old))
+        await retention.purge(db)
+    assert (await asha.get(f"/api/v1/journeys/{jid}")).status_code == 404

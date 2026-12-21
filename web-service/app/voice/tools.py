@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionLocal
-from app.core.errors import DomainError
+from app.core.errors import DomainError, NotFound
 from app.domain import changes, contacts, journeys
 from app.domain.events import local_time
 from app.domain.journeys import OPEN
@@ -85,7 +85,8 @@ def _readable_defaults(applied: dict, names: dict[uuid.UUID, str]) -> dict:
 
 async def _user(db: AsyncSession, s: ToolSession) -> User:
     user = await db.get(User, s.user_id)
-    assert user
+    if not user:
+        raise NotFound("Traveller not found.")
     return user
 
 

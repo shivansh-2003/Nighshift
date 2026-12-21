@@ -1,0 +1,51 @@
+# Render blueprint. One codebase, two web-service deployments, so /internal/v1 is never on a public hostname:
+#   nightshift-api       public: browser REST, SSE and the voice websocket. No /internal routes.
+#   nightshift-internal  private service: /internal/v1 only, reachable from other Render services at
+#                        http://nightshift-internal:10000 (set it as the voice service's API base URL).
+# Secrets (sync: false) are filled in the dashboard. Set DATABASE_URL to Neon's direct connection string.
+services:
+  - type: web
+    name: nightshift-api
+    runtime: python
+    plan: starter # paid: free instances sleep and would miss check-ins
+    rootDir: web-service
+    buildCommand: pip install -r requirements.txt
+    preDeployCommand: alembic upgrade head
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /readyz
+    envVars:
+      - { key: APP_ENV, value: production }
+      - { key: SERVE_INTERNAL, value: "false" }
+      - { key: RUN_WORKER, value: "true" } # the scheduler; a Postgres lock keeps it to one runner
+      - { key: OUTBOX_RELAY_ENABLED, value: "true" }
+      - { key: REDIS_URL, fromService: { type: keyvalue, name: nightshift-redis, property: connectionString } }
+      - { key: DATABASE_URL, sync: false }
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: INTERNAL_API_TOKENS, sync: false }
+      - { key: PUBLIC_WS_BASE, sync: false } # wss://<this service's host>
+      - { key: OPENAI_API_KEY, sync: false }
+      - { key: SARVAM_API_KEY, sync: false }
+      - { key: LANGFUSE_PUBLIC_KEY, sync: false }
+      - { key: LANGFUSE_SECRET_KEY, sync: false }
+
+  - type: pserv
+    name: nightshift-internal
+    runtime: python
+    plan: starter
+    rootDir: web-service
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port 10000
+    envVars:
+      - { key: APP_ENV, value: production }
+      - { key: SERVE_PUBLIC, value: "false" }
+      - { key: RUN_WORKER, value: "false" }
+      - { key: OUTBOX_RELAY_ENABLED, value: "false" }
+      - { key: DATABASE_URL, sync: false }
+      - { key: JWT_SECRET, sync: false } # required by the settings check; any real value
+      - { key: INTERNAL_API_TOKENS, sync: false } # same tokens as nightshift-api and the voice service
+
+  - type: keyvalue # Redis for the outbox relay: voice:sos, voice:checkins
+    name: nightshift-redis
+    plan: starter
+    maxmemoryPolicy: noeviction # never drop an SOS event to make room
+    ipAllowList: [] # private network only

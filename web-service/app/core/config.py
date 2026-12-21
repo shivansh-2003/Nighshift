@@ -34,11 +34,18 @@ class Settings(BaseSettings):
     # Neon: paste its connection string as printed (sslmode/channel_binding are handled; see asyncpg_url).
     database_url: str = "postgresql://nightshift:nightshift@localhost:5432/nightshift"
     public_ws_base: str = "ws://localhost:8000"  # where browsers open the voice websocket (the API host)
+    serve_public: bool = True  # /api/v1 and /ws/voice. False on the private internal service
+    serve_internal: bool = True  # /internal/v1. False on the public service: Render's private network only
     run_worker: bool = True  # in-process scheduler; a Postgres advisory lock keeps it to one instance
 
     redis_url: str = ""  # empty: no relay, the voice service polls /internal/v1 instead
     outbox_relay_enabled: bool = True  # needs redis_url; a Postgres advisory lock keeps it to one runner
     outbox_relay_batch: int = 100
+
+    outbox_retention_days: int = 7  # delivered outbox rows older than this are deleted
+    outcome_detail_days: int = 90  # call detail (transcript snippets) on check-ins is cleared after this
+    journey_retention_days: int = 0  # finished journeys and their logs; 0 keeps them forever
+    checkin_stuck_min: int = 15  # an in_progress call with no outcome after this long is marked failed
 
     jwt_secret: str = "change-me"  # set a real one (32+ bytes) outside local
     access_token_ttl_min: int = 15

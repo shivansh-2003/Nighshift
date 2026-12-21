@@ -9,6 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import CurrentUser, token_user_id
 from app.core.db import DB, SessionLocal
@@ -141,24 +142,34 @@ async def active_journey(user: CurrentUser, db: DB) -> JourneySummary | None:
     return (await summaries(db, [journey]))[0] if journey else None
 
 
+async def stream_signal(db: AsyncSession, user_id: uuid.UUID) -> tuple:
+    """Changes whenever a journey, its event log or any of its check-ins (claimed, started, outcome) changes."""
+    mine = select(Journey.id).where(Journey.user_id == user_id)
+    row = await db.execute(
+        select(
+            select(func.max(Journey.updated_at)).where(Journey.user_id == user_id).scalar_subquery(),
+            select(func.count(Journey.id)).where(Journey.user_id == user_id).scalar_subquery(),
+            select(func.max(JourneyEvent.created_at))
+            .where(JourneyEvent.journey_id.in_(mine))
+            .scalar_subquery(),
+            select(func.max(CheckIn.updated_at)).where(CheckIn.journey_id.in_(mine)).scalar_subquery(),
+        )
+    )
+    return tuple(row.one())
+
+
 @router.get("/stream", response_class=StreamingResponse)
 async def stream(request: Request) -> StreamingResponse:
     """Server-Sent Events: `{"changed": true}` whenever any of the user's journeys (or their events)
     change; clients re-fetch over REST. ponytail: polls the DB each second per open stream; switch to
     LISTEN/NOTIFY if many dashboards are open at once."""
     user_id = token_user_id(request)
-    signal = (
-        select(func.max(Journey.updated_at), func.count(Journey.id), func.max(JourneyEvent.created_at))
-        .select_from(Journey)
-        .outerjoin(JourneyEvent, JourneyEvent.journey_id == Journey.id)
-        .where(Journey.user_id == user_id)
-    )
 
     async def events() -> AsyncIterator[str]:
         last, ticks = None, 0
         while not await request.is_disconnected():
             async with SessionLocal() as db:
-                current = tuple((await db.execute(signal)).one())
+                current = await stream_signal(db, user_id)
             if last is not None and current != last:
                 yield 'data: {"changed": true}\n\n'
             elif ticks % 15 == 0:
@@ -224,9 +235,16 @@ async def propose_changes(
 
 @router.post("/{journey_id}/proposals/{proposal_id}/apply", response_model=JourneyDetail)
 async def apply_proposal(
-    journey_id: uuid.UUID, proposal_id: uuid.UUID, user: CurrentUser, db: DB
+    journey_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    user: CurrentUser,
+    db: DB,
+    body: Versioned | None = None,
+    if_match: IfMatch = None,
 ) -> JourneyDetail:
-    journey = await changes.apply_proposal(db, user, journey_id, proposal_id, Via.form)
+    journey = await changes.apply_proposal(
+        db, user, journey_id, proposal_id, Via.form, base_version(body, if_match)
+    )
     return await detail_out(db, user, journey)
 
 
@@ -236,23 +254,35 @@ async def reject_proposal(journey_id: uuid.UUID, proposal_id: uuid.UUID, user: C
 
 
 @router.post("/{journey_id}/revert-last-change", response_model=JourneyDetail)
-async def revert_last_change(journey_id: uuid.UUID, user: CurrentUser, db: DB) -> JourneyDetail:
-    return await detail_out(db, user, await changes.revert_last_change(db, user, journey_id, Via.form))
+async def revert_last_change(
+    journey_id: uuid.UUID, user: CurrentUser, db: DB, body: Versioned | None = None, if_match: IfMatch = None
+) -> JourneyDetail:
+    journey = await changes.revert_last_change(db, user, journey_id, Via.form, base_version(body, if_match))
+    return await detail_out(db, user, journey)
 
 
 @router.post("/{journey_id}/cancel", response_model=JourneyDetail)
 async def cancel(
-    journey_id: uuid.UUID, user: CurrentUser, db: DB, body: CancelRequest | None = None
+    journey_id: uuid.UUID,
+    user: CurrentUser,
+    db: DB,
+    body: CancelRequest | None = None,
+    if_match: IfMatch = None,
 ) -> JourneyDetail:
-    journey = await journeys.cancel_journey(db, user, journey_id, body.reason if body else None)
+    journey = await journeys.cancel_journey(
+        db, user, journey_id, body.reason if body else None, base_version=base_version(body, if_match)
+    )
     return await detail_out(db, user, journey)
 
 
 @router.post("/{journey_id}/complete", response_model=JourneyDetail)
-async def complete(journey_id: uuid.UUID, user: CurrentUser, db: DB) -> JourneyDetail:
-    return await detail_out(
-        db, user, await journeys.complete_journey(db, user, journey_id, Actor.traveller_web)
+async def complete(
+    journey_id: uuid.UUID, user: CurrentUser, db: DB, body: Versioned | None = None, if_match: IfMatch = None
+) -> JourneyDetail:
+    journey = await journeys.complete_journey(
+        db, user, journey_id, Actor.traveller_web, base_version(body, if_match)
     )
+    return await detail_out(db, user, journey)
 
 
 @router.post("/{journey_id}/sos", response_model=SosResult)

@@ -47,7 +47,7 @@ Spec §0.6 says not to invent safety behaviour. These are the places where the s
 - `pool_pre_ping` stays on, because Neon drops connections when an idle compute suspends. In practice the 30 s worker keeps the compute awake, so it bills as always-on.
 - One `.env` at the repo root, found by absolute path, so `pytest`, scripts and the server read the same file from any directory. Real environment variables win. The web app's single setting (`API_ORIGIN`) stays in Next's own env files, since Next only reads its own directory.
 - Tests use `TEST_DATABASE_URL` only (environment variable, then `.env`) and never `DATABASE_URL`, because they truncate every table.
-- `web-service/requirements.txt` is exported from `uv.lock` (pinned, with hashes) for pip-based installs. `uv.lock` stays the source of truth, and CI fails if the export is stale.
+- `web-service/requirements.txt` lists direct runtime dependencies for pip-based installs. `pyproject.toml` and `uv.lock` remain the source of truth for the locked environment.
 
 ## Language
 
@@ -109,3 +109,23 @@ Spec §0.6 says not to invent safety behaviour. These are the places where the s
 - **`checkin.due` comes from the 30 s tick**, one row per `(check_in_id, attempt)` by a partial unique index, inserted with `ON CONFLICT DO NOTHING`. A claim lease that expires puts the check-in back to `pending` without a new event, so the poll on `/checkins/due` stays the safety net.
 - **A retry is a claim on the same check-in.** Claiming a missed check-in (retries left, gap passed) sets `attempt + 1` and clears `outcome_at`, so the new attempt can post its own outcome. Earlier attempts live only in the journey's events.
 - **The relay runs in the API process**, once a second under its own advisory lock, only when `REDIS_URL` is set. It is separate from the 30 s tick so an SOS isn't delayed by up to 30 s. At-least-once; consumers dedupe on `event_id`.
+
+## Before real calls, 20 Dec 2026
+
+- **Outcome on a journey that ended while claimed is stored** (spec §7), not refused. The call happened; the log should say so. It never changes the journey status. An outcome on a never-claimed `pending` row is refused.
+- **SOS is accepted only on `scheduled`, `active` and `escalated` journeys.** A finished or draft journey returns `409` with "call 112" copy, so it can never alert a contact. The event carries the current version rather than bumping it, so an SOS doesn't invalidate the traveller's open edits. A repeat within 60 s is logged but folded into the first.
+- **Idempotency is a route class on the internal router**, claiming the key before the handler runs (so concurrent repeats can't both execute) and storing only `2xx` responses (so a failed request can be retried with the same key).
+- **A claim needs `due_at <= now`.** A replayed or buggy stream message can't place a call early.
+- **Stuck calls are detected by `updated_at`** (set when `started` is posted), 15 minutes by default.
+- **One codebase, two deployments** (`render.yaml`): the public API serves no `/internal` routes and the private service serves no `/api` routes, controlled by `SERVE_PUBLIC` and `SERVE_INTERNAL`. The scheduler and relay run on the public service.
+- `assert` is no longer used to narrow types in the app; missing data raises a `NotFound`, `Conflict` or `Invalid` (a 4xx, not a 500). Import-time invariants at module level remain.
+
+## Hardening, 20 Dec 2026
+
+- **Refresh-token reuse:** rotation keeps the session row and stores the previous token's hash. Presenting that old hash more than 10 s after the rotation revokes the whole session, so neither a thief's newer token nor the owner's works until they sign in again. Within 10 s it is treated as two tabs refreshing at once and just fails.
+- **The auth rate limit is in Postgres** (`rate_limit_hits`, one row per attempt, sliding 60 s window), so several instances share it. A rejected attempt still counts. Rows older than an hour are purged.
+- **`If-Match` / `base_version`** now works on cancel, complete, revert and proposal apply, as on confirm, draft patch and changes. Without it nothing changes.
+- **The SSE signal** includes `check_ins.updated_at`, so a claim or `started` reaches the dashboard in about a second. Still polling; switch to `LISTEN/NOTIFY` when many dashboards are open at once.
+- **Observability:** `/readyz` reports the last scheduler tick and outbox lag, and returns 503 only if the scheduler is enabled but has stopped (no calls would be announced). It does not fail on a Redis outage, which would take the API out of rotation for nothing. `/metrics` (service token) has Prometheus text: outbox gauges, and per-process counters for expired leases, stuck calls and claim conflicts. The scheduler logs an error every tick while an `sos.requested` row has been undelivered for more than 30 s; point the log alert there. Logs are one JSON object per line with a request id (`X-Request-ID` echoed) and phone numbers masked.
+- **Retention (proposed policy, change the settings if you disagree):** delivered outbox rows 7 days (`OUTBOX_RETENTION_DAYS`); call detail on check-ins 90 days (`OUTCOME_DETAIL_DAYS`); finished journeys and their event logs are kept forever by default (`JOURNEY_RETENTION_DAYS=0`), because deleting a traveller's history is a product decision. The worker runs the cleanup hourly. Langfuse trace retention is a project setting in Langfuse, not something this service controls: set it there.
+- **Smart turn detection is not wired.** Whether it helps latency needs measuring on real calls, and there is nothing to measure against yet. Add it when the voice latency numbers say turn-ending is the slow part.

@@ -89,11 +89,7 @@ The setup is in `web-service/app/core/observability.py`.
 
 ## Dependencies
 
-`web-service/pyproject.toml` and `uv.lock` are the source of truth. `web-service/requirements.txt` is the same pinned set (with hashes) for hosts and tools that install with pip. After changing dependencies, regenerate it; CI fails if it's stale:
-
-```sh
-cd web-service && uv export --frozen --no-dev --no-emit-project -q -o requirements.txt
-```
+`web-service/pyproject.toml` and `uv.lock` are the source of truth for the locked environment. `web-service/requirements.txt` is a short list of direct runtime dependencies for pip-based installs. Keep its entries aligned with the runtime dependencies in `pyproject.toml`.
 
 ## Changing the API
 
@@ -105,6 +101,6 @@ cd web && pnpm gen:api                     # writes lib/api-types.ts
 
 ## Deploying
 
-See spec §13. In short: the backend goes on a paid Render instance (it runs the scheduler and holds voice websockets) and the frontend on Vercel with `API_ORIGIN` pointing at the backend. Set `APP_ENV=production`, a real `JWT_SECRET` and `INTERNAL_API_TOKENS`; the app refuses to start with the defaults outside `local`. Set `DATABASE_URL` to the Neon direct connection string. Run `cd web-service && uv run alembic upgrade head` before each deploy (Render's pre-deploy command). On a database that already has the tables (Neon today), run `uv run alembic stamp 0001` once first, so only newer revisions apply.
+See spec §13. In short: the backend goes on a paid Render instance (it runs the scheduler and holds voice websockets) and the frontend on Vercel with `API_ORIGIN` pointing at the backend. Set `APP_ENV=production`, a real `JWT_SECRET` and `INTERNAL_API_TOKENS`; the app refuses to start with the defaults outside `local`. Set `DATABASE_URL` to the Neon direct connection string. Deploy with `render.yaml` (a public API without `/internal`, a private `nightshift-internal` service for the voice service, and Redis). Run `cd web-service && uv run alembic upgrade head` before each deploy (Render's pre-deploy command). On a database that already has the tables (Neon today), run `uv run alembic stamp 0001` once first, so only newer revisions apply.
 
 The worker checks the database every 30 seconds, so the Neon compute never scales to zero while the backend runs. Budget for a compute that's always on.

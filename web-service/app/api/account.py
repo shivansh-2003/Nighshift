@@ -25,7 +25,7 @@ _DUMMY_HASH = passwords.hash("not-a-real-password")
 
 @router.post("/auth/sign-up", response_model=Profile, status_code=201, tags=["auth"])
 async def sign_up(body: SignUp, request: Request, response: Response, db: DB) -> User:
-    auth_rate_limit.check(f"sign-up:{client_ip(request)}")
+    await auth_rate_limit.check(f"sign-up:{client_ip(request)}")
     user = await users.create_user(
         db,
         email=body.email,
@@ -39,8 +39,8 @@ async def sign_up(body: SignUp, request: Request, response: Response, db: DB) ->
 
 @router.post("/auth/sign-in", response_model=Profile, tags=["auth"])
 async def sign_in(body: SignIn, request: Request, response: Response, db: DB) -> User:
-    auth_rate_limit.check(f"sign-in:{client_ip(request)}")
-    auth_rate_limit.check(f"sign-in:{body.email.lower()}")
+    await auth_rate_limit.check(f"sign-in:{client_ip(request)}")
+    await auth_rate_limit.check(f"sign-in:{body.email.lower()}")
     user = await db.scalar(select(User).where(User.email == body.email.lower()))
     stored = user.password_hash if user and user.password_hash else _DUMMY_HASH
     if not passwords.verify(body.password, stored) or not user:

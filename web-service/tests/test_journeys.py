@@ -1,10 +1,16 @@
 """M3 journey form, changes and undo; M4 dashboard listing; isolation and concurrency."""
 
-from datetime import datetime, timedelta
+import asyncio
+import uuid
+from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import update
+
+from app.api.journeys import stream_signal
 from app.core.db import SessionLocal
 from app.domain import journeys
-from tests.conftest import add_contact, start_journey
+from app.models import CheckIn
+from tests.conftest import add_contact, client, start_journey
 
 API = "/api/v1/journeys"
 
@@ -280,3 +286,65 @@ async def test_dashboard_lists_and_sos(asha):
     history = (await asha.get(f"{API}?status=history")).json()
     assert [j["status"] for j in history["items"]] == ["completed"] and history["next_cursor"] is None
     assert (await asha.get(f"{API}/active")).json() is None
+
+
+# --- If-Match, the confirm race and the live signal ---
+
+
+async def test_if_match_guards_every_mutating_journey_endpoint(asha):
+    priya = await add_contact(asha)
+    j = (await start_journey(asha, priya["id"]))["journey"]
+    stale = {"If-Match": str(j["version"] + 5)}
+    assert (await asha.post(f"{API}/{j['id']}/complete", headers=stale)).status_code == 409
+    assert (await asha.post(f"{API}/{j['id']}/cancel", headers=stale)).status_code == 409
+    assert (await asha.post(f"{API}/{j['id']}/revert-last-change", headers=stale)).status_code == 409
+    r = await asha.post(
+        f"{API}/{j['id']}/changes",
+        json={"changes": [{"type": "change_destination", "params": {"destination_label": "Mall"}}]},
+    )
+    pid = r.json()["proposal"]["id"]
+    assert (await asha.post(f"{API}/{j['id']}/proposals/{pid}/apply", headers=stale)).status_code == 409
+    assert (
+        await asha.post(f"{API}/{j['id']}/complete", headers={"If-Match": str(j["version"])})
+    ).status_code == 200
+
+
+async def test_two_confirms_racing_start_only_one_journey(asha):
+    priya = await add_contact(asha)
+    body = {
+        "origin_label": "A",
+        "destination_label": "B",
+        "expected_duration_min": 30,
+        "escalation_contact_id": priya["id"],
+    }
+    drafts = [(await asha.post(f"{API}/drafts", json=body)).json()["journey"]["id"] for _ in range(2)]
+    codes = await asyncio.gather(*(asha.post(f"{API}/{d}/confirm") for d in drafts))
+    assert sorted(r.status_code for r in codes) == [200, 409]
+    assert (await asha.get(f"{API}/active")).json()["status"] == "active"
+
+
+async def test_stream_needs_sign_in_and_signal_sees_check_in_changes(asha, service):
+    async with client() as anonymous:
+        assert (await anonymous.get(f"{API}/stream")).status_code == 401
+    priya = await add_contact(asha)
+    jid = (await start_journey(asha, priya["id"]))["journey"]["id"]
+    userId = (await asha.get("/api/v1/auth/me")).json()["id"]
+
+    async def signal():
+        async with SessionLocal() as db:
+            return await stream_signal(db, uuid.UUID(userId))
+
+    before = await signal()
+    assert await signal() == before  # quiet: nothing to announce
+    async with SessionLocal() as db, db.begin():
+        await db.execute(update(CheckIn).where(CheckIn.journey_id == jid).values(due_at=datetime.now(UTC)))
+    cid = (
+        await service.get("/internal/v1/checkins/due", params={"before": datetime.now(UTC).isoformat()})
+    ).json()[0]["id"]
+    afterDue = await signal()
+    assert afterDue != before
+    await service.post(f"/internal/v1/checkins/{cid}/claim", json={"worker_id": "w"})  # "calling you now"
+    afterClaim = await signal()
+    assert afterClaim != afterDue
+    await service.post(f"/internal/v1/checkins/{cid}/started", json={"call_sid": "CA1"})
+    assert await signal() != afterClaim

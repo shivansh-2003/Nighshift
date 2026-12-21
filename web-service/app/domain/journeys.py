@@ -226,7 +226,8 @@ async def confirm_journey(
     t = now()
     journey.start_at = max(journey.start_at or t, t)
     if journey.expected_arrival_at is None:
-        assert journey.expected_duration_min
+        if not journey.expected_duration_min:
+            raise Invalid("Give an arrival time or a duration.", field="expected_duration_min")
         journey.expected_arrival_at = journey.start_at + timedelta(minutes=journey.expected_duration_min)
     if journey.expected_arrival_at <= journey.start_at:
         raise Invalid("The arrival time must be after the start time.", field="expected_arrival_at")
@@ -311,10 +312,12 @@ async def end_journey(
     return journey
 
 
-async def complete_journey(db: AsyncSession, user: User, journey_id: uuid.UUID, actor: Actor) -> Journey:
-    return await end_journey(
-        db, user, await get_journey(db, user.id, journey_id, lock=True), S.completed, actor
-    )
+async def complete_journey(
+    db: AsyncSession, user: User, journey_id: uuid.UUID, actor: Actor, base_version: int | None = None
+) -> Journey:
+    journey = await get_journey(db, user.id, journey_id, lock=True)
+    check_version(journey, base_version)
+    return await end_journey(db, user, journey, S.completed, actor)
 
 
 async def cancel_journey(
@@ -323,13 +326,25 @@ async def cancel_journey(
     journey_id: uuid.UUID,
     reason: str | None,
     actor: Actor = Actor.traveller_web,
+    base_version: int | None = None,
 ) -> Journey:
     journey = await get_journey(db, user.id, journey_id, lock=True)
+    check_version(journey, base_version)
     return await end_journey(db, user, journey, S.cancelled, actor, reason)
 
 
 async def escalate(db: AsyncSession, journey: Journey, reason: str, detail: dict | None) -> Journey:
-    """Safety rule 6: only the calling service escalates, through the internal API."""
+    """Safety rule 6: only the calling service escalates, through the internal API.
+    A repeat with the same reason (a retried request) returns the journey unchanged."""
+    if journey.status == S.escalated:
+        last = await db.scalar(
+            select(JourneyEvent)
+            .where(JourneyEvent.journey_id == journey.id, JourneyEvent.kind == "escalated")
+            .order_by(JourneyEvent.created_at.desc())
+            .limit(1)
+        )
+        if last and last.data.get("reason") == reason:
+            return journey
     _transition(journey, S.escalated)
     journey.escalated_at = now()
     touch(db, journey)
@@ -346,18 +361,37 @@ async def escalate(db: AsyncSession, journey: Journey, reason: str, detail: dict
     return journey
 
 
+SOS_REPEAT_WINDOW = timedelta(seconds=60)
+SOS_REFUSED = "An SOS can only be recorded for a journey that is scheduled, active or escalated. If you are in immediate danger, call 112."
+
+
 async def request_sos(db: AsyncSession, journey: Journey, actor: Actor, note: str | None = None) -> None:
-    """Records the request only. Safety rule 7: nothing here claims anyone was contacted."""
+    """Records the request only. Safety rule 7: nothing here claims anyone was contacted.
+    A repeat within 60 s is logged but folded into the first: no second sos.requested."""
+    if journey.status not in OPEN:
+        raise Conflict(SOS_REFUSED)
+    recent = await db.scalar(
+        select(JourneyEvent.id)
+        .where(
+            JourneyEvent.journey_id == journey.id,
+            JourneyEvent.kind == "help_requested",
+            JourneyEvent.data["sos"].as_boolean(),
+            JourneyEvent.created_at > now() - SOS_REPEAT_WINDOW,
+        )
+        .limit(1)
+    )
     record(
         db,
         journey,
         "help_requested",
-        "Traveller asked for help" + (f": {note}" if note else "."),
+        ("Traveller asked for help again" if recent else "Traveller asked for help")
+        + (f": {note}" if note else "."),
         provenance=Provenance.user_reported,
         actor=actor,
-        data={"note": note} if note else None,
+        data={"sos": True, "folded": bool(recent), **({"note": note} if note else {})},
     )
-    outbox(db, "sos.requested", journey)
+    if not recent:
+        outbox(db, "sos.requested", journey)
     await db.flush()
 
 
@@ -385,13 +419,12 @@ async def remove_contact(
             .with_for_update()
         )
     ).all()
-    if using and not reassign_to:
-        raise Conflict(
-            f"{contact.name} is the emergency contact for a journey that hasn't finished. Choose who replaces them.",
-            journey_ids=[str(j.id) for j in using],
-        )
     if using:
-        assert reassign_to
+        if not reassign_to:
+            raise Conflict(
+                f"{contact.name} is the emergency contact for a journey that hasn't finished. Choose who replaces them.",
+                journey_ids=[str(j.id) for j in using],
+            )
         if reassign_to == contact_id:
             raise Invalid("Choose a different contact.")
         await check_contact(db, user, reassign_to)
@@ -439,7 +472,8 @@ async def start_due_journeys(db: AsyncSession) -> int:
             continue
         _transition(journey, S.active)
         journey.started_at = now()
-        assert journey.start_at
+        if not journey.start_at:
+            continue  # a confirmed journey always has one; skip rather than guess
         if journey.started_at - journey.start_at > LATE_START:
             # Started late (it waited behind another journey): restart the cadence from now
             # rather than firing every overdue check-in at once.

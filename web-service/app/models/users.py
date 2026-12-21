@@ -39,6 +39,7 @@ class AuthSession(Timestamps, Base):
     id: Mapped[uuid.UUID] = uuid_pk()
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     refresh_token_hash: Mapped[str] = mapped_column(Text, unique=True)
+    previous_refresh_hash: Mapped[str | None] = mapped_column(Text, index=True)  # replay of it = reuse
     expires_at: Mapped[datetime]
     revoked_at: Mapped[datetime | None]
     user_agent: Mapped[str | None] = mapped_column(Text)

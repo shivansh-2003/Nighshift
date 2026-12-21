@@ -949,7 +949,7 @@ Gets schema changes safely onto Neon and runs the service on Render with the fro
 - **Backend on a Render paid instance** (free instances sleep and would miss check-ins). Websockets have no fixed time limit. On deploy Render gives 30 s of graceful shutdown (up to 300 s): stop new voice sessions (`1013`) and let open ones finish.
 - **Frontend on Vercel.** Never host the voice websocket on Vercel (connections close at the function's max duration).
 - **One scheduler.** In-process with the advisory lock (`RUN_WORKER=true`), or a separate Render background worker. Either way only one tick runs at a time.
-- **CI** (GitHub Actions, Postgres 17): `ruff check`, `ruff format --check`, `mypy app/domain app/observability.py`, `pytest`, then `pnpm lint`, `pnpm typecheck`, Playwright against a live API. `requirements.txt` must match `uv.lock`.
+- **CI** (GitHub Actions, Postgres 17): `ruff check`, `ruff format --check`, `mypy app/domain app/observability.py`, `pytest`, then `pnpm lint`, `pnpm typecheck`, Playwright against a live API. `requirements.txt` lists the direct runtime dependencies; `uv.lock` pins the locked environment.
 
 ```mermaid
 flowchart LR

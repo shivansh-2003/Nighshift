@@ -1,6 +1,14 @@
 """M1 sign-in and profile, M2 emergency contacts."""
 
-from app.core.auth import ACCESS_COOKIE, CSRF_HEADER
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import select, update
+
+from app.core.auth import ACCESS_COOKIE, CSRF_HEADER, RateLimit
+from app.core.db import SessionLocal
+from app.core.errors import TooManyRequests
+from app.models import AuthSession
 from tests.conftest import add_contact, client, start_journey
 
 PASSWORD = "correct horse battery"
@@ -15,7 +23,6 @@ async def test_sign_up_out_in_and_me(asha):
 
     r = await asha.post("/api/v1/auth/sign-in", json={"email": "ASHA@example.com", "password": PASSWORD})
     assert r.status_code == 200
-    asha.headers[CSRF_HEADER] = asha.cookies["ns_csrf"]
     assert (await asha.get("/api/v1/auth/me")).json()["id"] == me["id"]
 
 
@@ -137,3 +144,29 @@ async def test_contact_in_use_needs_reassignment(asha):
     detail = (await asha.get(f"/api/v1/journeys/{jid}")).json()
     assert detail["journey"]["escalation_contact_id"] == arjun["id"]
     assert detail["events"][-1]["kind"] == "escalation_contact_changed"
+
+
+async def test_reusing_a_rotated_refresh_token_ends_the_session(asha):
+    stolen = asha.cookies["ns_refresh"]
+    assert (
+        await asha.post("/api/v1/auth/refresh")
+    ).status_code == 200  # the owner rotates; the thief kept a copy
+    async with SessionLocal() as db, db.begin():  # rotated more than the grace period ago
+        await db.execute(update(AuthSession).values(updated_at=datetime.now(UTC) - timedelta(minutes=5)))
+    async with client() as thief:
+        thief.cookies.set("ns_refresh", stolen, path="/api/v1/auth")
+        thief.cookies.set("ns_csrf", "x")
+        thief.headers[CSRF_HEADER] = "x"
+        assert (await thief.post("/api/v1/auth/refresh")).status_code == 401
+    async with SessionLocal() as db:  # the whole session is revoked, so the owner's newer token is dead too
+        assert await db.scalar(select(AuthSession.revoked_at)) is not None
+
+
+async def test_rate_limit_is_shared_between_instances():
+    a, b = RateLimit(limit=3, window_sec=60), RateLimit(limit=3, window_sec=60)  # two app instances
+    await a.check("k")
+    await b.check("k")
+    await a.check("k")
+    with pytest.raises(TooManyRequests):
+        await b.check("k")
+    await b.check("another key")  # keys are independent

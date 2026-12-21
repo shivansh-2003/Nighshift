@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import Conflict
+from app.core.errors import Conflict, NotFound
 from app.domain.contacts import get_contact
 from app.domain.validation import normalize_phone, validate_timezone
 from app.models import JourneyDefaults, User
@@ -58,7 +58,8 @@ async def update_profile(db: AsyncSession, user: User, patch: dict) -> User:
 
 async def get_defaults(db: AsyncSession, user_id: uuid.UUID) -> JourneyDefaults:
     defaults = await db.get(JourneyDefaults, user_id)
-    assert defaults, "created with the user"
+    if not defaults:
+        raise NotFound("Journey defaults not found.")
     return defaults
 
 

@@ -22,24 +22,24 @@ Paths use the new layout (`app/core`, `app/models/`, `app/schemas/`). Every step
 
 ## P1: before real calls
 
-- [ ] **6. `Idempotency-Key`** on internal writes: `idempotency_keys` table (key, endpoint, request hash, status, response), a dependency on `/internal/v1` writes, 24 h cleanup in the worker. Same key with a different body returns 422.
-- [ ] **7. Idempotent `escalate`:** a repeat with the same reason returns 200 and the journey (`domain/journeys.py` `escalate`).
-- [ ] **8. SOS rules:** accept only `scheduled`, `active` and `escalated` journeys (web, voice and internal paths), bump or carry `version` on `sos.requested`, fold a repeat within 60 s into the first but still log it.
-- [ ] **9. Stuck calls:** the worker marks `in_progress` rows with no outcome after `CHECKIN_STUCK_MIN` (15) as `failed`.
-- [ ] **10. Outcome guards** (`domain/checkins.py` `record_outcome`): refuse an outcome on a never-claimed `pending` row; store an outcome on a journey that ended while claimed, per the decision above.
-- [ ] **11. `call_context`:** replace the `assert` with a 409 for a draft or a journey with no contact. Replace the other `assert` narrowing in `app/` with typed lookups that raise `NotFound` or `Conflict`.
-- [ ] **12. `claim` timing:** reject a claim whose `due_at` is still in the future.
-- [ ] **13. Private network:** `render.yaml` with the web service, optional worker, Redis and a private route for `/internal/v1`. Also refuse internal routes on the public hostname in the app.
+- [x] **6. `Idempotency-Key`** on internal writes: `idempotency_keys` table (key, endpoint, request hash, status, response), a dependency on `/internal/v1` writes, 24 h cleanup in the worker. Same key with a different body returns 422.
+- [x] **7. Idempotent `escalate`:** a repeat with the same reason returns 200 and the journey (`domain/journeys.py` `escalate`).
+- [x] **8. SOS rules:** accept only `scheduled`, `active` and `escalated` journeys (web, voice and internal paths), bump or carry `version` on `sos.requested`, fold a repeat within 60 s into the first but still log it.
+- [x] **9. Stuck calls:** the worker marks `in_progress` rows with no outcome after `CHECKIN_STUCK_MIN` (15) as `failed`.
+- [x] **10. Outcome guards** (`domain/checkins.py` `record_outcome`): refuse an outcome on a never-claimed `pending` row; store an outcome on a journey that ended while claimed, per the decision above.
+- [x] **11. `call_context`:** replace the `assert` with a 409 for a draft or a journey with no contact. Replace the other `assert` narrowing in `app/` with typed lookups that raise `NotFound` or `Conflict`.
+- [x] **12. `claim` timing:** reject a claim whose `due_at` is still in the future.
+- [x] **13. Private network:** `render.yaml` with the web service, optional worker, Redis and a private route for `/internal/v1`. Also refuse internal routes on the public hostname in the app.
 
 ## P2: hardening
 
-- [ ] **14. Tests** for the SSE stream, outbox payloads per topic, retry flow, SOS on finished journeys, and the concurrent-confirm race.
-- [ ] **15. `If-Match`** on cancel, complete, revert and proposal apply (`api/journeys.py`).
-- [ ] **16. Auth:** refresh-token reuse detection (revoke the whole chain), and a shared rate limiter (Postgres or Redis) before more than one instance.
-- [ ] **17. SSE:** include `check_ins` changes in the signal so the dashboard can show "calling you now"; later switch to `LISTEN/NOTIFY`.
-- [ ] **18. Observability:** `/readyz` reports last worker tick and outbox lag; metrics for undelivered rows, expired leases, stuck calls and claim 409s; alert when an `sos.requested` row is undelivered for more than 30 s; structured JSON logs with phone masking.
-- [ ] **19. Retention policy** for events, `outcome_detail` and Langfuse traces, with a cleanup job.
-- [ ] **20. Voice:** wire Pipecat smart turn detection if it helps latency; run the eval on Hindi and Hinglish utterances.
+- [x] **14. Tests** for the SSE stream, outbox payloads per topic, retry flow, SOS on finished journeys, and the concurrent-confirm race.
+- [x] **15. `If-Match`** on cancel, complete, revert and proposal apply (`api/journeys.py`).
+- [x] **16. Auth:** refresh-token reuse detection (revoke the whole chain), and a shared rate limiter (Postgres or Redis) before more than one instance.
+- [x] **17. SSE:** include `check_ins` changes in the signal so the dashboard can show "calling you now"; later switch to `LISTEN/NOTIFY`.
+- [x] **18. Observability:** `/readyz` reports last worker tick and outbox lag; metrics for undelivered rows, expired leases, stuck calls and claim 409s; alert when an `sos.requested` row is undelivered for more than 30 s; structured JSON logs with phone masking.
+- [x] **19. Retention policy** for events, `outcome_detail` and Langfuse traces, with a cleanup job.
+- [x] **20. Voice (half):** the Hindi/Hinglish eval ran, 7/7 passed. Smart turn detection is deliberately not wired (needs real-call latency numbers). **Voice:** wire Pipecat smart turn detection if it helps latency; run the eval on Hindi and Hinglish utterances.
 
 ## Iteration 4 (not in this plan's scope)
 

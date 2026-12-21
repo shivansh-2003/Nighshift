@@ -7,21 +7,20 @@ sign-in routes; nothing else reads cookies or tokens.
 
 import hashlib
 import secrets
-import time
 import uuid
-from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import jwt
 from fastapi import Depends, Request, Response
 from pwdlib import PasswordHash
-from sqlalchemy import select
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.db import DB
+from app.core.db import DB, SessionLocal
 from app.core.errors import Forbidden, TooManyRequests, Unauthorized
-from app.models import AuthSession, User
+from app.models import AuthSession, RateLimitHit, User
 
 ACCESS_COOKIE, REFRESH_COOKIE, CSRF_COOKIE = "ns_access", "ns_refresh", "ns_csrf"
 CSRF_HEADER = "x-csrf-token"
@@ -85,20 +84,39 @@ async def start_session(db: DB, user: User, request: Request, response: Response
     _set_cookies(response, user.id, token)
 
 
+REUSE_GRACE = timedelta(seconds=10)  # two tabs refreshing at once present the same old token
+
+
+async def revoke_if_reused(db: DB, tokenHash: str) -> None:
+    """A refresh token that was already rotated away is being presented again: someone has a stolen
+    copy. End that session so neither the thief's newer token nor the owner's keeps working.
+    Done in its own transaction because the request is about to fail and roll back."""
+    reused = await db.scalar(select(AuthSession).where(AuthSession.previous_refresh_hash == tokenHash))
+    if reused and not reused.revoked_at and reused.updated_at < now() - REUSE_GRACE:
+        async with SessionLocal() as other, other.begin():
+            await other.execute(
+                update(AuthSession).where(AuthSession.id == reused.id).values(revoked_at=now())
+            )
+
+
 async def rotate_session(db: DB, request: Request, response: Response) -> User:
     token = request.cookies.get(REFRESH_COOKIE)
     session = token and await db.scalar(
         select(AuthSession).where(AuthSession.refresh_token_hash == sha256(token)).with_for_update()
     )
+    if not session and token:
+        await revoke_if_reused(db, sha256(token))
     if not session or session.revoked_at or session.expires_at <= now():
         clear_cookies(response)
         raise Unauthorized("Your session has ended. Please sign in again.")
     new_token = secrets.token_urlsafe(32)
+    session.previous_refresh_hash = session.refresh_token_hash
     session.refresh_token_hash = sha256(new_token)
     session.expires_at = now() + timedelta(days=settings.refresh_token_ttl_days)
     _set_cookies(response, session.user_id, new_token)
     user = await db.get(User, session.user_id)
-    assert user
+    if not user:
+        raise Unauthorized("Your session has ended. Please sign in again.")
     return user
 
 
@@ -151,20 +169,27 @@ def client_ip(request: Request) -> str:
 
 
 class RateLimit:
-    """Sliding window per key.
-    ponytail: in-process memory, so limits are per instance; move to Postgres/Redis when running >1 instance."""
+    """Sliding window per key, counted in Postgres so every instance shares it. The attempt is recorded
+    in its own transaction, so a rejected request still counts."""
 
     def __init__(self, limit: int, window_sec: int) -> None:
         self.limit, self.window = limit, window_sec
-        self.hits: dict[str, deque[float]] = defaultdict(deque)
 
-    def check(self, key: str) -> None:
-        t, hits = time.monotonic(), self.hits[key]
-        while hits and hits[0] <= t - self.window:
-            hits.popleft()
-        if len(hits) >= self.limit:
+    async def check(self, key: str) -> None:
+        async with SessionLocal() as db, db.begin():
+            since = now() - timedelta(seconds=self.window)
+            used = await db.scalar(
+                select(func.count())
+                .select_from(RateLimitHit)
+                .where(RateLimitHit.key == key, RateLimitHit.hit_at > since)
+            )
+            db.add(RateLimitHit(key=key))
+        if (used or 0) >= self.limit:
             raise TooManyRequests("Too many attempts. Try again in a minute.")
-        hits.append(t)
+
+
+async def purge_rate_limits(db: AsyncSession) -> None:
+    await db.execute(delete(RateLimitHit).where(RateLimitHit.hit_at < now() - timedelta(hours=1)))
 
 
 auth_rate_limit = RateLimit(limit=settings.auth_rate_limit_per_min, window_sec=60)

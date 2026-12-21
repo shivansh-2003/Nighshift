@@ -14,6 +14,7 @@ from app.models.enums import (
     Via,
     VoicePurpose,
 )
+from app.models.idempotency import IdempotencyKey, RateLimitHit
 from app.models.journeys import (
     CONFIRMED_REQUIRED,
     CheckIn,
@@ -26,6 +27,8 @@ from app.models.users import AuthSession, JourneyDefaults, User, VoiceSessionTok
 
 __all__ = [
     "Base",
+    "IdempotencyKey",
+    "RateLimitHit",
     "Timestamps",
     "pg_enum",
     "uuid_pk",

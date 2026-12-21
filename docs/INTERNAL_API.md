@@ -1,6 +1,6 @@
 # NightShift internal API (for the calling service)
 
-Base URL `/internal/v1` on the API (local: `http://localhost:8000/internal/v1`). OpenAPI: `http://localhost:8000/docs`, tag **internal**.
+Base URL `/internal/v1`, served only by the private service (`SERVE_INTERNAL`; see `render.yaml`) and never on the public hostname. Locally (local: `http://localhost:8000/internal/v1`). OpenAPI: `http://localhost:8000/docs`, tag **internal**.
 
 The calling service **reads journeys and writes outcomes back**. It never edits journey fields directly: journey changes go through `/changes` (the same domain function as the web app). Every event written through this API has `actor="calling_service"`, except `/changes` and proposal apply, which record `actor="traveller_voice_call"` because the traveller said them on the call.
 
@@ -11,6 +11,14 @@ Authorization: Bearer <token>
 ```
 
 `INTERNAL_API_TOKENS` is a comma-separated list. Any listed token is accepted, so to rotate: add the new token, move the caller over, then remove the old one. A missing or wrong token gets `401`. No cookies, no CSRF, no CORS.
+
+## Health and metrics
+
+`GET /readyz` (no auth): database, last scheduler tick and outbox lag (`undelivered`, `oldest_sec`, `oldest_sos_sec`). `GET /metrics` (bearer token): the same lag as Prometheus text plus per-process counters (`leases_expired`, `stuck_calls_failed`, `claim_conflicts`). An `sos.requested` row undelivered for more than 30 s is logged as an error every 30 s.
+
+## Idempotency-Key
+
+Send `Idempotency-Key: <call_sid>:<action>` (for example `CA123:outcome:1`) on any `POST`. A repeat with the same key and body returns the stored `2xx` response with an `Idempotent-Replay: true` header and does nothing again. The same key with a different body or path is `422`; a repeat while the first request is still running is `409`. Only `2xx` responses are stored, so after any error you can retry with the same key. Keys are kept for 24 hours. The header is optional: without it, nothing is deduplicated (`outcome` and `claim` are idempotent on their own).
 
 ## Errors
 
@@ -24,7 +32,7 @@ Every error is RFC 9457 `application/problem+json`. `status` is always the HTTP 
 |---|---|
 | 401 | Bad service token |
 | 404 | No such check-in or journey |
-| 409 | Taken, wrong state, or stale `base_version` (the body then includes the current `journey`) |
+| 409 | Taken, not due yet, wrong state, or stale `base_version` (the body then includes the current `journey`) |
 | 422 | Validation failed (`detail` explains; Pydantic errors carry `errors`) |
 
 ## The loop
@@ -74,7 +82,7 @@ cd web-service && uv run python scripts/fake_calling_service.py --token dev-toke
 { "worker_id": "caller-1", "lease_sec": 60 }
 ```
 
-`lease_sec` 10–900. A `pending` check-in or a missed one whose retry is due can be claimed; a retry claim sets `attempt` to `attempt + 1` and clears `outcome_at`. The claim is atomic (`SELECT … FOR UPDATE SKIP LOCKED`): two workers racing for the same check-in get one `200` and one `409`. It returns the check-in with `status: "claimed"`, `claimed_by` and `lease_expires_at`. You also get `409` if the journey is no longer active.
+`lease_sec` 10–900. A `pending` check-in that is due (`due_at` has passed; otherwise `409`) or a missed one whose retry is due can be claimed; a retry claim sets `attempt` to `attempt + 1` and clears `outcome_at`. The claim is atomic (`SELECT … FOR UPDATE SKIP LOCKED`): two workers racing for the same check-in get one `200` and one `409`. It returns the check-in with `status: "claimed"`, `claimed_by` and `lease_expires_at`. You also get `409` if the journey is no longer active.
 
 ### `POST /checkins/{id}/started`
 
@@ -106,14 +114,17 @@ cd web-service && uv run python scripts/fake_calling_service.py --token dev-toke
 
 - Idempotent on `(id, attempt, status)`: sending the same outcome again returns `200` with nothing new written.
 - A higher `attempt` overwrites the earlier outcome. A different status for the same or a lower attempt gets `409`.
-- On a `superseded` or `skipped` check-in the outcome is refused with `409`.
+- An outcome on a check-in that was never claimed (still `pending`) is refused with `409`. Claim first.
+- On a `superseded` check-in the outcome is refused with `409`.
+- If the traveller finished the journey while you held the claim (`skipped`), the outcome is **stored** on the check-in and logged; it never changes the journey's status.
+- A call with no outcome 15 minutes after `started` (`CHECKIN_STUCK_MIN`) is marked `failed` by the scheduler and retried like any missed call.
 - Outcomes on a completed or cancelled journey are stored on the check-in but never change the journey's status.
 
 ## Journeys
 
 ### `GET /journeys/{id}/call-context`
 
-Everything the in-call agent needs, in one read:
+`409` for a draft (no contact yet). Everything the in-call agent needs, in one read:
 
 ```json
 {
@@ -200,7 +211,7 @@ The traveller said yes on the call. No body. Returns the journey detail (same sh
 { "reason": "missed_checkins", "detail": { "missed_checkin_ids": ["…"] } }
 ```
 
-`reason` is `missed_checkins` or `sos`. The journey becomes `escalated` and the dashboard shows it within about a second. Returns `{journey, next_checkin_at, escalation_contact, checkins, events, proposal}`. An escalated journey can still be completed or cancelled by the traveller.
+`reason` is `missed_checkins` or `sos`. A repeat with the same reason is `200` with the journey and writes nothing; a different reason on an escalated journey is `409`. The journey becomes `escalated` and the dashboard shows it within about a second. Returns `{journey, next_checkin_at, escalation_contact, checkins, events, proposal}`. An escalated journey can still be completed or cancelled by the traveller.
 
 ### `POST /journeys/{id}/events` → `201`
 
@@ -218,7 +229,7 @@ Append what you did, for the traveller's journey log:
 { "note": "Said 'help' on the call" }
 ```
 
-Body optional. Records the SOS on the journey and emits `sos.requested`. It **does not** contact anyone or change the journey's status: deciding whether to escalate is up to you.
+Body optional. Only `scheduled`, `active` and `escalated` journeys accept it (otherwise `409`). Records the SOS on the journey and emits `sos.requested`. A repeat within 60 s is logged (`folded: true`) but emits no second event. It **does not** contact anyone or change the journey's status: deciding whether to escalate is up to you.
 
 ```json
 { "recorded": true, "message": "SOS recorded." }

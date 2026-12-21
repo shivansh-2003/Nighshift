@@ -94,9 +94,15 @@ async def propose_changes(
 
 
 async def apply_proposal(
-    db: AsyncSession, user: User, journey_id: uuid.UUID, proposal_id: uuid.UUID, source: Via
+    db: AsyncSession,
+    user: User,
+    journey_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    source: Via,
+    base_version: int | None = None,
 ) -> Journey:
     journey = await _lock_open(db, user, journey_id)
+    check_version(journey, base_version)
     proposal = await _get_proposal(db, journey, proposal_id)
     if proposal.proposed_at + PROPOSAL_TTL < now():
         raise Conflict("That change expired. Ask again if you still want it.")  # the worker marks it expired
@@ -117,8 +123,11 @@ async def reject_proposal(
     await db.flush()
 
 
-async def revert_last_change(db: AsyncSession, user: User, journey_id: uuid.UUID, source: Via) -> Journey:
+async def revert_last_change(
+    db: AsyncSession, user: User, journey_id: uuid.UUID, source: Via, base_version: int | None = None
+) -> Journey:
     journey = await _lock_open(db, user, journey_id)
+    check_version(journey, base_version)
     row = await db.scalar(
         select(JourneyChangeRow)
         .where(JourneyChangeRow.journey_id == journey.id, JourneyChangeRow.status == ChangeStatus.applied)
@@ -226,7 +235,8 @@ async def _apply(
     row.applied_version = journey.version
     checkins = await get_checkins(db, journey.id)
     new_checkins: list = []
-    assert journey.expected_arrival_at
+    if not journey.expected_arrival_at:
+        raise Conflict("This journey has no arrival time to change.")
 
     for change in changes:
         p, kind = change.params, change.type

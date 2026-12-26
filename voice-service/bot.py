@@ -4,44 +4,76 @@
     uv run --no-project --python 3.12 --with-requirements agent/requirements.txt python bot.py
     then open http://localhost:7860/client
 
-You are Priya. NightShift is calling about Asha (dummy/scenarios.json, contactAlert).
+You are Priya. NightShift is calling about Asha (dummy/scenarios.json, contactAlert). The dummy times are
+moved so the alert happened a minute before you connect, and what the bot knows is printed when you do.
 With INTERNAL_API_URL and INTERNAL_API_TOKEN set, the result is also written to the web app's journey
 log; the dummy journey must exist there. Logs go to logs/.
 """
 
 import os
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from dotenv import load_dotenv
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 
-from agent.writeback import EventWriter
+from agent.facts import buildIncidentFacts
+from agent.scripts import Scripts
 from audio.pipeline import session_log
 from call import ContactCall
-from dummy import SCENARIOS
+from dialer.api import NightShiftApi
+from dummy import SCENARIOS, asIfNow
 
 load_dotenv()
 
 
 async def bot(runner_args: RunnerArguments):  # Pipecat's runner looks for this name
-    scenario = SCENARIOS["contactAlert"]
+    scenario = asIfNow(SCENARIOS["contactAlert"], datetime.now(UTC))
+    printCheatSheet(scenario)
     callId = f"browser-{uuid.uuid4()}"
     with session_log(Path(__file__).with_name("logs")) as log:
-
-        async def logEffect(effect):
-            log.info(f"[AGENT] effect: {effect}")
-
-        write = logEffect
-        if os.getenv("INTERNAL_API_URL"):
-            journeyId = scenario["callContext"]["journey_id"]
-            write = EventWriter(os.environ["INTERNAL_API_URL"], os.environ["INTERNAL_API_TOKEN"], callId, journeyId)
-        call = ContactCall(
-            scenario["callContext"], callId=callId, escalation=scenario["extras"], onEffect=write, log=log
-        )
+        call = contactCall(scenario, callId, log)
         transport = await create_transport(runner_args, call.audio.transport_params())
         await call.run(transport, handleSigint=runner_args.handle_sigint)
+
+
+def contactCall(scenario: dict, callId: str, log: Any, transport: str = "webrtc") -> ContactCall:
+    """The scenario's call, writing its result to the web app if that is configured, else to the log."""
+
+    url = os.getenv("INTERNAL_API_URL")
+    api = NightShiftApi(url, os.environ["INTERNAL_API_TOKEN"]) if url else None
+
+    async def write(effect):
+        if api:
+            await api.event(scenario["callContext"]["journey_id"], callId, **effect)
+        else:
+            log.info(f"[AGENT] effect: {effect}")
+
+    return ContactCall(
+        scenario["callContext"],
+        callId=callId,
+        escalation=scenario["extras"],
+        transport=transport,
+        onEffect=write,
+        log=log,
+    )
+
+
+def printCheatSheet(scenario: dict) -> None:
+    facts = buildIncidentFacts(scenario["callContext"], **scenario["extras"])
+    print(
+        f"""
+==== You are {facts.contactFullName}, {facts.travellerName}'s {facts.relationship}. ====
+The bot will ask "Am I speaking with {facts.contactName}?". Say "Yes, this is {facts.contactName}" or "Yes, speaking".
+Everything the bot knows (it says "I don't know" to anything else):
+{Scripts(facts, datetime.now(UTC)).factsText()}
+Try: interrupt the briefing, "where is she?", "did you call the police?", "repeat that", "hold on",
+"I'll call her now", then "no, that's all". Or say "this is her husband" to see it refuse to brief you.
+"""
+    )
 
 
 if __name__ == "__main__":

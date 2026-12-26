@@ -1,8 +1,9 @@
 # NightShift web app
 
-Travellers sign in, save emergency contacts and their usual settings, create journeys by form or by voice, watch them on a dashboard, and change an active journey mid-way. A separate calling service (not in this repo) places the check-in calls through the [internal API](docs/INTERNAL_API.md).
+Travellers sign in, save emergency contacts and their usual settings, create journeys by form or by voice, watch them on a dashboard, and change an active journey mid-way. The voice service in `voice-service/` will place the check-in and alert calls through the [internal API](docs/INTERNAL_API.md). Today it can hold the contact alert call in the browser or on a phone you dial by hand; check-in calls aren't built yet.
 
 - `web-service/`: FastAPI, SQLAlchemy (async), Postgres, Pipecat voice. All journey rules live in `app/domain/`; REST routes, voice tools and the internal API call into it.
+- `voice-service/`: Pipecat, LangGraph and Twilio phone calls. See [the dialer](docs/Outbound-Dialer.md), [the agent](docs/Agent-Processing-Layer.md) and [the audio layer](docs/Audio-Processing-Layer.md).
 - `web/`: Next.js 16 (App Router), Tailwind 4, Pipecat browser client.
 - `docs/`: the [build spec](docs/NightShift-WebApp-Build-Spec.md), [decisions](docs/DECISIONS.md), [internal API](docs/INTERNAL_API.md).
 
@@ -50,6 +51,21 @@ The web app forwards `/api/*` to the API (`API_ORIGIN`, default `http://localhos
 
 **Voice** needs `OPENAI_API_KEY` plus keys for the chosen `STT_PROVIDER` and `TTS_PROVIDER` (Sarvam by default). Set the Langfuse keys to trace them (see Observability).
 
+**Voice service**: the contact alert call with a dummy journey. It needs `OPENAI_API_KEY` and `ASSEMBLYAI_API_KEY`; the phone version also needs the Twilio values and a public ngrok address ([setup](docs/Outbound-Dialer.md#21-place-a-call-today)).
+
+```sh
+cd voice-service
+uv run --no-project --python 3.12 --with-requirements requirements.txt python bot.py     # http://localhost:7860/client
+uv run --no-project --python 3.12 --with-requirements requirements.txt python phone.py +919876543210 --url https://your-name.ngrok-free.app
+```
+
+**Real calling service**: calls travellers when a check-in is due, and texts and calls the contact when something is wrong. It needs the settings in `.env.example` and only reaches numbers in `DIAL_ALLOWLIST` ([how it works](docs/Outbound-Dialer.md#23-the-service-as-built)).
+
+```sh
+cd voice-service
+uv run --no-project --python 3.12 --with-requirements requirements.txt python server.py
+```
+
 **Fake calling service**: places pretend check-in calls with random outcomes against active journeys.
 
 ```sh
@@ -62,6 +78,9 @@ cd web-service && uv run python scripts/fake_calling_service.py --token dev-toke
 cd web-service
 uv run pytest                              # uses TEST_DATABASE_URL (default: local nightshift_test)
 uv run ruff check . && uv run mypy app/domain
+
+cd voice-service                           # needs no keys; not in CI yet
+uv run --no-project --python 3.12 --with-requirements requirements.txt python -m pytest -q
 
 cd web
 pnpm lint && pnpm typecheck

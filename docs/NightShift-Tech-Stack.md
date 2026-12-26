@@ -14,9 +14,9 @@ Legend: **Decided** = chosen by you. **Explore** = you named candidates, pick af
 |---|---|---|
 | Voice orchestration | Pipecat (cascaded STT → LLM → TTS pipeline) | Decided |
 | LLM | OpenAI `gpt-6-luna` (only LLM) | Decided |
-| STT | AssemblyAI / Sarvam / Smallest AI / ElevenLabs | Explore |
-| TTS | Sarvam / Smallest AI / ElevenLabs (+ AssemblyAI TTS-1) | Explore |
-| Agent / dialog orchestration | Pipecat built-in (Flows) vs LangGraph | Explore |
+| STT | AssemblyAI / Sarvam / Smallest AI / ElevenLabs | Phone calls (`voice-service`): AssemblyAI. Web app: set by `STT_PROVIDER` |
+| TTS | Sarvam / Smallest AI / ElevenLabs (+ AssemblyAI TTS-1) | Phone calls: AssemblyAI. Web app: set by `TTS_PROVIDER` |
+| Agent / dialog orchestration | LangGraph inside Pipecat | Decided for phone calls, built for the contact alert |
 | Backend framework | FastAPI (+ Pydantic) | Decided |
 | Telephony / dialer | Twilio Programmable Voice + Media Streams | Decided |
 | SMS (alerts, consent invites) | Twilio Messaging | Implied by Twilio choice |
@@ -93,6 +93,8 @@ What's been verified about Hindi (needed in iteration 3):
 | Fit for NightShift | Check-in call, contact call, inbound contact assistant are each small, structured flows | Better if journey logic becomes multi-step reasoning across calls |
 | Latency | In-pipeline, no extra hop | Extra layer between Pipecat and the LLM; you own streaming glue |
 | Effort | Low | Medium to high |
+
+> **Decided since:** LangGraph, for the reasons in [`Agent-Processing-Layer.md`](Agent-Processing-Layer.md) §2. The recommendation below is kept as history; its point about the journey state machine still holds.
 
 **Recommendation:** Pipecat Flows for the in-call conversation. Keep the *journey state machine* (scheduled → active → missed → escalated → completed) in your own FastAPI/DB code, not in either framework, because it spans many calls and must survive restarts. Revisit LangGraph only if iteration 4's contact assistant needs heavier multi-step reasoning.
 

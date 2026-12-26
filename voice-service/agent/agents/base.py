@@ -30,11 +30,13 @@ class Reply:
 class Turn:
     """One node run: the state, this moment's scripts, and the only way out to the caller."""
 
+    lines = Scripts
+
     def __init__(self, state: CallState, runtime: Runtime[CallContext]) -> None:
         self.state = state
         self.facts = runtime.context.facts
         self.model = runtime.context.model
-        self.scripts = Scripts(self.facts, runtime.context.now)
+        self.scripts = self.lines(self.facts, runtime.context.now)
         self.write = runtime.stream_writer
         self.text: str = state["event"].get("text", "")
 

@@ -12,10 +12,12 @@ pytest.importorskip("pipecat")
 pytest.importorskip("langgraph")
 
 from pipecat.frames.frames import EndFrame, ErrorFrame  # noqa: E402
+from pipecat.processors.aggregators.llm_context import LLMContext  # noqa: E402
 from pipecat.processors.frame_processor import FrameProcessor  # noqa: E402
 from pipecat.transports.base_transport import BaseTransport  # noqa: E402
 
-from call import ContactCall  # noqa: E402
+from audio.logic.emergency import EmergencyMatch  # noqa: E402
+from call import CheckInCall, ContactCall  # noqa: E402
 from dummy import SCENARIOS  # noqa: E402
 
 SCENARIO = SCENARIOS["contactAlert"]
@@ -94,3 +96,36 @@ def testOnlyADeadVoiceProviderEndsTheCallAsFailed(monkeypatch, service, permanen
     call, queued = asyncio.run(go())
     assert any(isinstance(f, EndFrame) for f in queued) is ends
     assert (call.audio.state.end_reason or "").startswith("audio_failure") is ends
+
+
+def makeCheckIn(monkeypatch, context=None, **kwargs):
+    monkeypatch.setenv("OPENAI_API_KEY", "x")
+    monkeypatch.setenv("ASSEMBLYAI_API_KEY", "x")
+    return CheckInCall(context or SCENARIOS["checkin"]["callContext"], callId="CA2", transport="twilio", **kwargs)
+
+
+def testDangerWordsReachTheCheckInAgentEvenIfTheCallDropsAtOnce(monkeypatch):
+    async def go():
+        effects = []
+
+        async def onEffect(effect):
+            effects.append(effect)
+
+        call = makeCheckIn(monkeypatch, onEffect=onEffect)
+        call.build(FakeTransport())
+        assert call.brain.turnEvent(LLMContext())["emergency"] is False
+        await call.audio.handle_emergency(EmergencyMatch("help me", "help me", is_final=False))
+        assert call.brain.turnEvent(LLMContext())["emergency"] is True
+        await call.brain.cleanup()
+        return effects
+
+    [effect] = asyncio.run(go())
+    assert (effect["kind"], effect["data"]["result"]) == ("checkin_result", "help_requested")
+
+
+@pytest.mark.parametrize("status, resolution", [("active", None), ("cancelled", "cancelled")])
+def testAnEarlierSafeAnswerDoesNotCloseThisCheckIn(monkeypatch, status, resolution):
+    context = {**SCENARIOS["checkin"]["callContext"], "status": status}
+    context["checkins"] = [{**context["checkins"][0], "status": "no_answer"}, context["checkins"][1]]
+    context["last_confirmed_checkin_at"] = "2026-12-21T16:20:00+00:00"  # after the missed one
+    assert makeCheckIn(monkeypatch, context).facts.resolution == resolution

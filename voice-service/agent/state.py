@@ -38,7 +38,8 @@ class CallState(TypedDict, total=False):
     briefed: bool  # heard at least up to the location, at some point in the call
     repeats: int
     reopened: int
-    actionAsked: bool
+    actionAsked: bool  # spoken; taken back by the router if it was cut off before they heard it
+    actionHeard: bool
     action: str | None
     actionDetail: str
     unanswered: list[str]

@@ -22,6 +22,7 @@ def session_log(log_dir: Path, prefix: str = "call") -> Iterator[Any]:
         format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level: <7} | {message}",
         filter=lambda record: record["extra"].get("session") == session,  # keeps calls apart
         encoding="utf-8",
+        diagnose=False,  # else a traceback prints variables, phone numbers included
     )
     log = logger.bind(session=session)
     try:

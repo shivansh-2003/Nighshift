@@ -1,6 +1,7 @@
-"""One contact alert call: the audio layer and the agent layer, built together from one call-context.
+"""One call, to the contact or to the traveller: the audio and agent layers, built together from one call-context.
 
     call = ContactCall(callContext, callId=callSid, escalation={"reason": ..., "smsSentAt": ...}, transport="twilio")
+    call = CheckInCall(callContext, callId=callSid, transport="twilio")
     transport = await create_transport(runnerArgs, call.audio.transport_params())
     await call.run(transport)
 
@@ -15,6 +16,7 @@ What keeps the two in step:
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 from pipecat.pipeline.pipeline import Pipeline
@@ -24,30 +26,38 @@ from pipecat.processors.aggregators.llm_response_universal import LLMContextAggr
 from pipecat.transports.base_transport import BaseTransport
 from pipecat.workers.runner import WorkerRunner
 
-from agent.facts import buildIncidentFacts
+from agent.checkin.graph import buildCheckInGraph
+from agent.facts import IncidentFacts, buildIncidentFacts
+from agent.graph import buildGraph
 from agent.service import LangGraphLLMService
 from audio.pipeline import AudioHooks, AudioProcessing
 from audio.settings import AudioSettings
 from callcontext import audioContext
 
 
-class ContactCall:
+class Call:
+    """What every call shares. A subclass says which purpose, which facts and which graph."""
+
+    purpose: str
+    makeGraph: Any  # () -> compiled graph
+
     def __init__(
         self,
         callContext: Mapping[str, Any],
         *,
         callId: str,
-        escalation: Mapping[str, Any] | None = None,  # keyword arguments of buildIncidentFacts
         transport: str = "webrtc",
         onEffect: Any = None,
         hooks: AudioHooks | None = None,
         log: Any = None,
     ) -> None:
-        self.escalation = dict(escalation or {})
-        self.facts = buildIncidentFacts(callContext, **self.escalation)
-        settings = audioContext(callContext, purpose="contact_alert", callId=callId, transport=transport)
+        self.facts = self.factsFrom(callContext)
+        settings = audioContext(callContext, purpose=self.purpose, callId=callId, transport=transport)
         self.audio = AudioProcessing(AudioSettings.for_call(settings), hooks=hooks, log=log)
-        self.brain = LangGraphLLMService(facts=self.facts, audio=self.audio, onEffect=onEffect)
+        self.brain = LangGraphLLMService(facts=self.facts, audio=self.audio, onEffect=onEffect, graph=self.makeGraph())
+
+    def factsFrom(self, callContext: Mapping[str, Any]) -> IncidentFacts:
+        raise NotImplementedError
 
     def build(self, transport: BaseTransport) -> PipelineWorker:
         audio, context = self.audio, LLMContext()
@@ -79,4 +89,30 @@ class ContactCall:
 
     async def journeyChanged(self, callContext: Mapping[str, Any]) -> None:
         """A fresh call-context arrived mid-call, for example because the traveller is safe."""
-        await self.brain.updateJourney(buildIncidentFacts(callContext, **self.escalation))
+        await self.brain.updateJourney(self.factsFrom(callContext))
+
+
+class ContactCall(Call):
+    """Tells the trusted contact what happened."""
+
+    purpose = "contact_alert"
+    makeGraph = staticmethod(buildGraph)
+
+    def __init__(self, callContext: Mapping[str, Any], *, escalation: Mapping[str, Any] | None = None, **shared: Any):
+        self.escalation = dict(escalation or {})  # keyword arguments of buildIncidentFacts
+        super().__init__(callContext, **shared)
+
+    def factsFrom(self, callContext: Mapping[str, Any]) -> IncidentFacts:
+        return buildIncidentFacts(callContext, **self.escalation)
+
+
+class CheckInCall(Call):
+    """Asks the traveller if they are okay."""
+
+    purpose = "checkin"
+    makeGraph = staticmethod(buildCheckInGraph)
+
+    def factsFrom(self, callContext: Mapping[str, Any]) -> IncidentFacts:
+        facts = buildIncidentFacts(callContext)
+        # An earlier "I'm safe" settles an old alert, not this check-in.
+        return replace(facts, resolution=None) if facts.resolution == "confirmed_safe" else facts

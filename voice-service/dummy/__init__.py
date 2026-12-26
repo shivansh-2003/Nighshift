@@ -1,7 +1,9 @@
 """Dummy travellers and journeys in the real call-context shape."""
 
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import callcontext
 
@@ -19,3 +21,23 @@ def audioContext(scenario: dict, transport: str = "webrtc") -> dict:
         speechProfile=extras.get("speechProfile"),
         safeWord=extras.get("safeWord"),
     )
+
+
+def asIfNow(scenario: dict, now: datetime) -> dict:
+    """A copy with every time moved by the same amount, so the latest event happened a minute ago.
+
+    Without it the bot would say a check-in was missed two days ago and the arrival time has long passed.
+    """
+    latest = max(event["occurred_at"] for event in scenario["callContext"]["recent_events"])
+    shift = now - timedelta(minutes=1) - datetime.fromisoformat(latest)
+
+    def move(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: move(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [move(item) for item in value]
+        if isinstance(value, str) and value[:4].isdigit() and "T" in value:
+            return (datetime.fromisoformat(value) + shift).isoformat()
+        return value
+
+    return move(scenario)

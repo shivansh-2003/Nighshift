@@ -330,6 +330,21 @@ def testActionQuestionIsAskedOnce():
     assert "Can you try calling Asha" not in call.user("when again?")
 
 
+def testActionQuestionCutOffBeforeItPlayedIsAskedAgain():
+    call = briefed("At 9:45 PM.", "I don't have it.", ("finish_questions", {}), ("finish_questions", {}))
+    call.user("when?")
+    assert "Can you try calling Asha" in call.user("where?", heard="At 9:45 PM. Can you try")
+    assert call.user("no questions", heard="I don't have it.") == call.scripts.actionQuestion()
+    assert call.user("not really").startswith("To recap.")
+
+
+def testActionQuestionHeardOnceIsNotAskedAgainLater():
+    call = briefed("At 9:45 PM.", "At 9:45 PM.", "At 9:45 PM.")
+    call.user("when?")
+    call.user("when again?", heard="At 9:45 PM. Can you try calling Asha, or go there, now? Or should")
+    assert "Can you try calling Asha" not in call.user("sorry, when?")
+
+
 def testDecliningEndsTheCallForTheNextContact():
     call = briefed(("request_next_contact", {"reason": "cannot_help"}))
     assert "another contact" in call.user("I'm abroad, I can't help")

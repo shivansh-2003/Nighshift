@@ -2,11 +2,11 @@
 
 **Scope.** The in-call conversation when NightShift phones a trusted contact because a traveller may need help (call purpose `contact_alert`). English only for v1, same as the audio layer. The check-in call to the traveller will reuse the same pattern later, with its own graph.
 
-**Stack.** Pipecat 1.19 runs the audio (unchanged from [`Audio-Processing-Layer.md`](../voice-service/audio/Audio-Processing-Layer.md)). LangGraph 1.3 replaces the plain LLM step and owns the conversation state. `gpt-6-luna` on Chat Completions with `reasoning_effort="none"` is the only LLM (stack §2.2).
+**Stack.** Pipecat 1.19 runs the audio (unchanged from [`Audio-Processing-Layer.md`](../voice-service/audio/Audio-Processing-Layer.md)). LangGraph 1.3 replaces the plain LLM step and owns the conversation state. `gpt-6-luna` on the Responses API with `reasoning_effort="none"` and `store=False` is the only LLM (stack §2.2).
 
 **Decision this doc proposes.** Split doc §5.7 and stack §3.2 left "Pipecat Flows or LangGraph" open, with a lean to Flows. This doc picks **LangGraph as the in-call brain, with Pipecat treating it as its LLM service**. §2 says why, and what we give up.
 
-**Code:** `voice-service/agent/` (steps M1 to M5 of §16 built; M6, the real phone call, is not)
+**Code:** `voice-service/agent/` (steps M1 to M5 of §16 built; M6 is built except the Redis checkpointer, and not yet tried on a real phone)
 
 | File | What it holds |
 |---|---|
@@ -18,11 +18,12 @@
 | `agents/` | `greeting.py`, `briefing.py`, `qa.py`, `closing.py`, and what they share in `base.py` |
 | `identity.py` | Who is on the line, judged from their words. Must agree with the model before anything private is said |
 | `safety.py` | The post-check on model speech (§11 rule 5), a sentence at a time |
-| `writeback.py` | `EventWriter`: `POST /journeys/{id}/events`, idempotent, retried |
+| `writeback.py` | `EventWriter`: no longer used, `dialer/api.py` does this now |
+| `checkin/` | The check-in call to the traveller: its own graph, lines and word check ([dialer doc](Outbound-Dialer.md) §2.3) |
 | `evals.py` | 53 contact replies through the real model and the agent code: `python -m agent.evals` |
-| `tests/` | Facts, scripts, safety, whole calls with a fake model, Pipecat glue |
+| `tests/` | 157 tests: facts, scripts, safety, whole calls with a fake model, Pipecat glue |
 
-`voice-service/call.py` (`ContactCall`) joins this layer and the audio layer: one call-context, one call id. Try it from `voice-service/` with `python bot.py`.
+`voice-service/call.py` (`ContactCall`) joins this layer and the audio layer: one call-context, one call id. Try it from `voice-service/`: `python bot.py` runs it in the browser, and `python phone.py +<number> --url <ngrok address>` calls a real phone ([`Outbound-Dialer.md`](Outbound-Dialer.md) §2.1). Both use the dummy journey in `dummy/`.
 
 **Where the code differs from the design below.**
 
@@ -39,9 +40,12 @@
 | `log_unanswered` tool | Code logs the question when the reply says "I don't know" | The model called the tool instead of answering |
 | Closing says recap and goodbye together | Recap, "Is there anything else?", then goodbye | "One more thing" (§7.4) needs a turn to happen in |
 | Journey cancelled counts as "good news" | Said neutrally: the journey was cancelled, you may still want to call | A cancel doesn't show the traveller is safe |
+| The action question counts as asked once it is spoken | It counts only if the contact heard it to its first question mark; if it was cut off, it is asked again | In a browser test it was cut off and the call went straight to the recap |
 | Chat Completions | Responses API with `store=False` | 0.6 s per turn instead of 1.1 s, and nothing is stored |
 
-Not built: DTMF, slower speech on "slow down" (it repeats), the voicemail message (D6), Redis checkpointer, sending SMS, follow-up texts (D7).
+**First browser call (25 Dec 2026).** One full call, greeting to goodbye. Five of the seven measured replies started playing in 1.0 to 1.2 s, and two took about 4 s, one of them a model timeout. That misses the §12 target of p95 under 2 s.
+
+Not built: Langfuse tracing on these calls (`worker_kwargs()` exists, `call.py` doesn't pass it), DTMF, slower speech on "slow down" (it repeats), the voicemail message (D6), Redis checkpointer, sending SMS, follow-up texts (D7).
 
 ---
 
@@ -662,7 +666,7 @@ Small, and all behind the `contact_alert` preset or new optional methods.
 | M3 | QA node with `gpt-6-luna`, tools, post-check | per-agent tests pass with the fake model; first evals run |
 | M4 | `LangGraphLLMService` + `AgentEventFrame` in the audio layer's browser harness | a browser call goes through all four agents; barge-in resumes the briefing |
 | M5 | Audio layer changes A1 to A3, effects through the write-back client, `contact_called` event | events show on the dashboard |
-| M6 | Twilio `contact_alert` call from escalation execution, Redis checkpointer | real phone test; latency inside §12 |
+| M6 | Twilio `contact_alert` call from escalation execution, Redis checkpointer. **Built** except the checkpointer: `server.py`, `dialer/escalate.py` | real phone test; latency inside §12 |
 
 ---
 

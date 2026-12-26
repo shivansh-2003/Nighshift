@@ -58,7 +58,7 @@ class LangGraphLLMService(LLMService):
         model: Any = None,
         onEffect: Callable[[Effect], Awaitable[None]] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-        checkpointer: Any = None,
+        graph: Any = None,  # the contact alert if left out
         **kwargs: Any,
     ) -> None:
         # The graph owns the model and its settings; Pipecat only wants every field filled in.
@@ -69,7 +69,7 @@ class LangGraphLLMService(LLMService):
         self.model = model or defaultModel()
         self.onEffect = onEffect
         self.clock = clock
-        self.graph = buildGraph(checkpointer)
+        self.graph = graph or buildGraph()
         self.config = {"configurable": {"thread_id": audio.settings.call_id or "call"}, "recursion_limit": 10}
         self.context: LLMContext | None = None
         self.worker: Any = None
@@ -133,6 +133,7 @@ class LangGraphLLMService(LLMService):
             "text": history[last]["content"] if asked else "",
             "heard": heard,
             "history": recent,
+            "emergency": self.audio.state.emergency_flag,  # set by danger words, for the rest of the call
         }
 
     def conversation(self) -> list[dict[str, str]]:
@@ -212,8 +213,9 @@ class LangGraphLLMService(LLMService):
         asked = [i for i, m in enumerate(history) if m["role"] == "user"]
         after = [m["content"] for m in history[asked[-1] + 1 if asked else 0 :]]
         heard = " ".join([*after, *state.last_played_words, *state.current_bot_words])
+        event = {"kind": "call_ended", "reason": state.end_reason, "heard": heard, "emergency": state.emergency_flag}
         try:
-            async for chunk in self.stream({"kind": "call_ended", "reason": state.end_reason, "heard": heard}):
+            async for chunk in self.stream(event):
                 if "effect" in chunk:
                     self.runEffect(chunk["effect"])
         except Exception as error:

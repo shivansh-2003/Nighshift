@@ -10,6 +10,7 @@ One run per input. Nodes speak and act only through the stream writer:
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from langgraph.checkpoint.memory import InMemorySaver
@@ -21,6 +22,7 @@ from agent.agents import BriefingAgent, ClosingAgent, GreetingAgent, QaAgent
 from agent.agents.base import Turn
 from agent.facts import IncidentFacts
 from agent.identity import justAsked, whoIsSpeaking
+from agent.scripts import Scripts
 from agent.state import CallContext, CallState, Result
 from agent.tools import COMMITMENTS
 from audio.logic.text import words
@@ -41,7 +43,7 @@ class Router:
         event, phase = state["event"], state.get("phase", "greeting")
         update: dict[str, Any] = {"phase": phase, "entering": False}
         if "heard" in event:  # a silence or journey event says nothing about what was heard
-            update |= {"sent": [], **self.heard(state, runtime.context.facts)}
+            update |= {"sent": [], **self.heard(state, runtime.context.facts, runtime.context.now)}
         if event["kind"] != "user_turn":
             silent = state.get("ended") and event["kind"] != "call_ended"
             return Command(update=update, goto=END if silent else "events")
@@ -56,14 +58,18 @@ class Router:
         following = {"briefing": "qa", "qa": "closing"}[phase]
         return Command(update={**update, "phase": following, "turns": 1, "entering": phase == "qa"}, goto=following)
 
-    def heard(self, state: CallState, facts: IncidentFacts) -> dict[str, Any]:
-        """Move the briefing cursor past every segment that was played in full."""
+    def heard(self, state: CallState, facts: IncidentFacts, now: datetime) -> dict[str, Any]:
+        """Move the briefing cursor past every segment that was played in full, and check the questions were heard."""
         heard = compact(state["event"].get("heard", ""))
         update: dict[str, Any] = {}
         if whoIsSpeaking(state["event"].get("text", ""), facts) == "someone_else":
             update["questionHeard"] = False  # the next "yes" may come from a different person
         elif heard:  # empty when they spoke twice in a row: what they heard before still counts
             update["questionHeard"] = justAsked(state["event"]["heard"], facts)
+        if state.get("actionAsked") and not state.get("actionHeard"):
+            # The first sentence is the question; "Or should I try someone else?" may be talked over.
+            question = Scripts(facts, now).actionQuestion().partition("?")[0]
+            update["actionAsked"] = update["actionHeard"] = compact(question) in heard
         remaining = list(state.get("remaining", []))
         for key, text in state.get("sent", []):
             if compact(text) not in heard:
@@ -151,7 +157,7 @@ class Events:
         return "hung_up_after_briefing" if briefed else "hung_up_before_briefing"
 
 
-def buildGraph(checkpointer: Any = None):
+def buildGraph():
     """One compiled graph per call. ponytail: in-memory state, a Redis checkpointer when calls must survive a restart."""
     qa = QaAgent()
     graph = StateGraph(CallState, context_schema=CallContext)
@@ -163,4 +169,4 @@ def buildGraph(checkpointer: Any = None):
     graph.add_node("qa", qa, destinations=ends)
     graph.add_node("closing", ClosingAgent(), destinations=ends)
     graph.add_edge(START, "router")
-    return graph.compile(checkpointer=checkpointer or InMemorySaver())
+    return graph.compile(checkpointer=InMemorySaver())

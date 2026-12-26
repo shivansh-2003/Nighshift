@@ -20,6 +20,18 @@ def statusOf(context: Mapping, checkInId: str) -> str | None:
     return next((c["status"] for c in context["checkins"] if c["id"] == checkInId), None)
 
 
+def lastTry(context: Mapping, dial: Mapping[str, str]) -> bool:
+    """No calls left, or the next one would start after the time limit. The web app sends no limit yet: then none."""
+    policy = context["retry_policy"]
+    if int(dial["attempt"]) >= (policy["retry_attempts"] or 0):
+        return True
+    dueAt = next((c["due_at"] for c in context["checkins"] if c["id"] == dial["check_in_id"]), None)
+    if not policy.get("time_limit_min") or not dueAt:
+        return False
+    nextCall = max(time.time(), float(dial["ended_at"]) + (policy["retry_gap_min"] or 0) * 60)
+    return nextCall > datetime.fromisoformat(dueAt).timestamp() + policy["time_limit_min"] * 60
+
+
 @dataclass
 class CheckIns:
     api: NightShiftApi
@@ -86,7 +98,7 @@ class CheckIns:
         reason = None
         if outcome == "help_requested":
             reason = "help_requested"
-        elif outcome in MISSED and attempt >= (context["retry_policy"]["retry_attempts"] or 0):
+        elif outcome in MISSED and lastTry(context, dial):
             reason = "missed_checkins"
         if reason:
             await self.escalation.decide(journeyId, reason)

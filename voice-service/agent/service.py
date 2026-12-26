@@ -55,7 +55,7 @@ class LangGraphLLMService(LLMService):
         *,
         facts: IncidentFacts,
         audio: AudioProcessing,
-        model: Any = None,
+        model: Any = None,  # not needed by a graph that only speaks fixed lines
         onEffect: Callable[[Effect], Awaitable[None]] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         graph: Any = None,  # the contact alert if left out
@@ -66,7 +66,7 @@ class LangGraphLLMService(LLMService):
         super().__init__(settings=LLMSettings(**{**unused, "model": MODEL}), **kwargs)
         self.facts = facts
         self.audio = audio
-        self.model = model or defaultModel()
+        self.model = model
         self.onEffect = onEffect
         self.clock = clock
         self.graph = graph or buildGraph()

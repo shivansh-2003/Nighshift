@@ -17,6 +17,7 @@ import fakeredis  # noqa: E402
 
 import campaign  # noqa: E402
 from dialer.escalate import CALL_GAP_S, CALLS  # noqa: E402
+from dialer.store import RECHECK_S  # noqa: E402
 from dummy.layer1 import CAMPAIGNS, Layer1, openRun  # noqa: E402
 from tests.fakes import CONTACT, TRAVELLER, FakeTwilio  # noqa: E402
 from tests.test_dialer import World  # noqa: E402
@@ -230,3 +231,41 @@ def testTheWebAppsRedisIsRefused(monkeypatch):
     with pytest.raises(SystemExit, match="web app"):
         asyncio.run(go())
     assert twilio.placed == []
+
+
+def testTheTimeLimitAlertsBeforeTheCallsAreUsedUp(play):
+    async def scenario(run):
+        await run.begin(callAttempts=5, retryGapMin=2, timeLimitMin=3)
+        await run.ends(TRAVELLER, status="no-answer")
+        assert run.calls() == (1, 0, 0)  # the next call starts after 2 minutes, inside the limit
+        await run.wait(GAP_S + 1)
+        await run.ends(TRAVELLER, status="no-answer")
+        assert run.calls() == (2, 1, 1)  # the one after that would start after 4
+
+    play(scenario)
+
+
+@pytest.mark.parametrize("result, status", [("uncertain", "completed"), (None, "failed"), (None, "busy")])
+def testEveryKindOfMissedCallIsTriedAgainThenAlerts(play, result, status):
+    async def scenario(run):
+        await run.begin(callAttempts=2)
+        await run.ends(TRAVELLER, result, status)
+        assert run.calls() == (1, 0, 0)
+        await run.wait(GAP_S + 1)
+        await run.ends(TRAVELLER, result, status)
+        assert run.calls() == (2, 1, 1)
+
+    play(scenario)
+
+
+def testVoicemailCountsAsMissed(play):
+    async def scenario(run):
+        await run.begin(callAttempts=1)
+        [call] = run.twilio.placed
+        await run.post(f"/twilio/amd/{call.dialId}", {"CallSid": call.sid, "AnsweredBy": "machine_start"})
+        await run.talk(call, None)
+        await run.status(call, "completed")
+        await run.wait(RECHECK_S + 1)  # no result came from the agent
+        assert run.calls() == (1, 1, 1)
+
+    play(scenario)

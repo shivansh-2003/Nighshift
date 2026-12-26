@@ -29,7 +29,7 @@ from pipecat.workers.runner import WorkerRunner
 from agent.checkin.graph import buildCheckInGraph
 from agent.facts import IncidentFacts, buildIncidentFacts
 from agent.graph import buildGraph
-from agent.service import LangGraphLLMService
+from agent.service import LangGraphLLMService, defaultModel
 from audio.pipeline import AudioHooks, AudioProcessing
 from audio.settings import AudioSettings
 from callcontext import audioContext
@@ -40,6 +40,7 @@ class Call:
 
     purpose: str
     makeGraph: Any  # () -> compiled graph
+    makeModel: Any = staticmethod(lambda: None)  # () -> the graph's language model, if it uses one
 
     def __init__(
         self,
@@ -54,7 +55,9 @@ class Call:
         self.facts = self.factsFrom(callContext)
         settings = audioContext(callContext, purpose=self.purpose, callId=callId, transport=transport)
         self.audio = AudioProcessing(AudioSettings.for_call(settings), hooks=hooks, log=log)
-        self.brain = LangGraphLLMService(facts=self.facts, audio=self.audio, onEffect=onEffect, graph=self.makeGraph())
+        self.brain = LangGraphLLMService(
+            facts=self.facts, audio=self.audio, model=self.makeModel(), onEffect=onEffect, graph=self.makeGraph()
+        )
 
     def factsFrom(self, callContext: Mapping[str, Any]) -> IncidentFacts:
         raise NotImplementedError
@@ -97,6 +100,7 @@ class ContactCall(Call):
 
     purpose = "contact_alert"
     makeGraph = staticmethod(buildGraph)
+    makeModel = staticmethod(defaultModel)
 
     def __init__(self, callContext: Mapping[str, Any], *, escalation: Mapping[str, Any] | None = None, **shared: Any):
         self.escalation = dict(escalation or {})  # keyword arguments of buildIncidentFacts
@@ -107,7 +111,7 @@ class ContactCall(Call):
 
 
 class CheckInCall(Call):
-    """Asks the traveller if they are okay."""
+    """Asks the traveller if they are okay. Fixed lines only, no model."""
 
     purpose = "checkin"
     makeGraph = staticmethod(buildCheckInGraph)

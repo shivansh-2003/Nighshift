@@ -99,7 +99,6 @@ def testOnlyADeadVoiceProviderEndsTheCallAsFailed(monkeypatch, service, permanen
 
 
 def makeCheckIn(monkeypatch, context=None, **kwargs):
-    monkeypatch.setenv("OPENAI_API_KEY", "x")
     monkeypatch.setenv("ASSEMBLYAI_API_KEY", "x")
     return CheckInCall(context or SCENARIOS["checkin"]["callContext"], callId="CA2", transport="twilio", **kwargs)
 
@@ -129,3 +128,9 @@ def testAnEarlierSafeAnswerDoesNotCloseThisCheckIn(monkeypatch, status, resoluti
     context["checkins"] = [{**context["checkins"][0], "status": "no_answer"}, context["checkins"][1]]
     context["last_confirmed_checkin_at"] = "2026-12-21T16:20:00+00:00"  # after the missed one
     assert makeCheckIn(monkeypatch, context).facts.resolution == resolution
+
+
+def testTheCheckInNeedsNoOpenAiKey(monkeypatch):
+    monkeypatch.setenv("ASSEMBLYAI_API_KEY", "x")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    CheckInCall(SCENARIOS["checkin"]["callContext"], callId="CA3")

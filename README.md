@@ -1,6 +1,6 @@
 # NightShift web app
 
-Travellers sign in, save emergency contacts and their usual settings, create journeys by form or by voice, watch them on a dashboard, and change an active journey mid-way. The voice service in `voice-service/` will place the check-in and alert calls through the [internal API](docs/INTERNAL_API.md). Today it can hold the contact alert call in the browser or on a phone you dial by hand; check-in calls aren't built yet.
+Travellers sign in, save emergency contacts and their usual settings, create journeys by form or by voice, watch them on a dashboard, and change an active journey mid-way. The voice service in `voice-service/` will place the check-in and alert calls through the [internal API](docs/INTERNAL_API.md). Check-in calls, retries, and the text and call to the contact are built and tested with a pretend phone line; no real phone has been called yet.
 
 - `web-service/`: FastAPI, SQLAlchemy (async), Postgres, Pipecat voice. All journey rules live in `app/domain/`; REST routes, voice tools and the internal API call into it.
 - `voice-service/`: Pipecat, LangGraph and Twilio phone calls. See [the dialer](docs/Outbound-Dialer.md), [the agent](docs/Agent-Processing-Layer.md) and [the audio layer](docs/Audio-Processing-Layer.md).
@@ -51,12 +51,20 @@ The web app forwards `/api/*` to the API (`API_ORIGIN`, default `http://localhos
 
 **Voice** needs `OPENAI_API_KEY` plus keys for the chosen `STT_PROVIDER` and `TTS_PROVIDER` (Sarvam by default). Set the Langfuse keys to trace them (see Observability).
 
-**Voice service**: the contact alert call with a dummy journey. It needs `OPENAI_API_KEY` and `ASSEMBLYAI_API_KEY`; the phone version also needs the Twilio values and a public ngrok address ([setup](docs/Outbound-Dialer.md#21-place-a-call-today)).
+**Voice service**: a call with a dummy journey, by default the contact alert. Put `SCENARIO=checkin` before `python bot.py`, or add `--checkin` to `phone.py`, for the traveller's check-in. It needs `OPENAI_API_KEY` and `ASSEMBLYAI_API_KEY`; the phone version also needs the Twilio values and a public ngrok address ([setup](docs/Outbound-Dialer.md#21-place-a-call-today)).
 
 ```sh
 cd voice-service
 uv run --no-project --python 3.12 --with-requirements requirements.txt python bot.py     # http://localhost:7860/client
 uv run --no-project --python 3.12 --with-requirements requirements.txt python phone.py +919876543210 --url https://your-name.ngrok-free.app
+```
+
+**Whole campaign, without the web app**: calls the traveller up to three times, then texts and calls the contact. Both numbers must be in `DIAL_ALLOWLIST`; the rules are in `voice-service/dummy/campaigns.json`.
+
+```sh
+cd voice-service
+uv run --no-project --python 3.12 --with-requirements requirements.txt \
+    python campaign.py missedThenAlert --traveller +919876543210 --contact +919876543211
 ```
 
 **Real calling service**: calls travellers when a check-in is due, and texts and calls the contact when something is wrong. It needs the settings in `.env.example` and only reaches numbers in `DIAL_ALLOWLIST` ([how it works](docs/Outbound-Dialer.md#23-the-service-as-built)).
@@ -79,7 +87,7 @@ cd web-service
 uv run pytest                              # uses TEST_DATABASE_URL (default: local nightshift_test)
 uv run ruff check . && uv run mypy app/domain
 
-cd voice-service                           # needs no keys; not in CI yet
+cd voice-service                           # needs no keys
 uv run --no-project --python 3.12 --with-requirements requirements.txt python -m pytest -q
 
 cd web

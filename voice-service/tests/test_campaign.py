@@ -1,7 +1,11 @@
-"""A whole campaign without the web app: the real dialer against the dummy layer 1 and a fake phone line."""
+"""A whole campaign without the web app: the real dialer against the dummy layer 1 and a fake phone line.
+
+Like test_dialer.py, set TEST_REDIS_URL to a scratch Redis (it is flushed) to run against a real one.
+"""
 
 import asyncio
 import json
+import os
 import socket
 import sys
 import time
@@ -14,6 +18,7 @@ for module in ("pipecat", "twilio", "langgraph", "fakeredis"):
     pytest.importorskip(module)
 
 import fakeredis  # noqa: E402
+from redis.asyncio import Redis  # noqa: E402
 
 import campaign  # noqa: E402
 from dialer.escalate import CALL_GAP_S, CALLS  # noqa: E402
@@ -69,7 +74,13 @@ def play(monkeypatch):
 
     def run(scenario):
         async def go():
-            await scenario(Run(fakeredis.FakeAsyncRedis(decode_responses=True), clock, Layer1(None, [])))
+            url = os.getenv("TEST_REDIS_URL")
+            client = (
+                Redis.from_url(url, decode_responses=True) if url else fakeredis.FakeAsyncRedis(decode_responses=True)
+            )
+            await client.flushdb()
+            await scenario(Run(client, clock, Layer1(None, [])))
+            await client.aclose()
 
         asyncio.run(go())
 
@@ -170,6 +181,86 @@ def testTheStoryIsTold(play):
     play(scenario)
 
 
+# ----- restarts and several campaigns -----
+
+
+@pytest.mark.parametrize("stage", range(7))
+def testARestartAtAnyStageForgetsNobodyAndRingsNobodyTwice(play, stage):
+    """The same story with a crash after step `stage`: always 2 calls, 1 text, 1 alert call."""
+
+    async def scenario(run):
+        rules = {"callAttempts": 2}
+
+        async def after(step):
+            if step == stage:
+                await run.restart(**rules)
+
+        await run.begin(**rules)
+        await after(0)  # while the traveller's phone rings
+        await run.ends(TRAVELLER, status="no-answer")
+        await after(1)  # between the calls
+        await run.wait(GAP_S + 1)
+        await after(2)
+        run.twilio.to(TRAVELLER)[-1].status = "no-answer"
+        if stage == 3:  # it ends while nobody is listening
+            await after(3)
+            await run.wait(RECHECK_S + 1)
+        else:
+            await run.ends(TRAVELLER, status="no-answer")
+        await after(4)  # while the contact's phone rings
+        await run.wait(1)
+        await run.talk(run.twilio.to(CONTACT)[-1], "committed")
+        await after(5)  # the conversation is over, but not recorded
+        await run.ends(CONTACT)
+        await after(6)
+        assert await run.over() and run.web.result() == "contact alerted: committed"
+        await run.wait(3600)
+        assert run.calls() == (2, 1, 1)
+
+    play(scenario)
+
+
+@pytest.mark.parametrize("broken", ["escalate", "outcome", "events"])
+def testACrashWhileAlertingStillSendsOneTextAndOneCall(play, broken):
+    async def scenario(run):
+        rules = {"callAttempts": 1}
+        await run.begin(**rules)
+        real = run.web.handle
+
+        async def crash(request):
+            if request.url.path.endswith(broken):
+                raise RuntimeError("crash")
+            return await real(request)
+
+        run.web.handle = crash
+        run.service = run.another()
+        with pytest.raises(RuntimeError):
+            await run.ends(TRAVELLER, status="no-answer")
+        await run.restart(**rules)
+        for _ in range(3):
+            await run.wait(RECHECK_S + 1)
+        assert run.calls() == (1, 1, 1)
+
+    play(scenario)
+
+
+def testTwoCampaignsAtOnceDontMixUpTheirPeople(play):
+    async def scenario(run):
+        run.said, others = [], ("+12025550102", "+12025550103")
+        run.service = None
+        run.env["DIAL_ALLOWLIST"] += "," + ",".join(others)
+        run.serve([await openRun(run.redis, CAMPAIGNS[NAME], *people) for people in ((TRAVELLER, CONTACT), others)])
+        await run.service.checkIns.sweep()
+        assert [len(run.twilio.to(n)) for n in (TRAVELLER, others[0])] == [1, 1]
+        await run.ends(others[0], "confirmed_safe")
+        await run.ends(TRAVELLER, "help_requested")
+        assert run.calls() == (1, 1, 1) and run.twilio.to(others[1]) == [] and not await run.over()
+        await run.ends(CONTACT, "committed")
+        assert await run.over() and run.web.result() == "contact alerted: committed; safe"
+
+    play(scenario)
+
+
 # ----- the command -----
 
 
@@ -197,7 +288,11 @@ def command(monkeypatch, *, tunnel=True, env=None, before=None):
         if before:
             await before(redisClient)
         running = campaign.main({**ENV, **(env or {})}, CAMPAIGNS[NAME], TRAVELLER, CONTACT, redisClient, twilio, port)
-        return await asyncio.wait_for(running, 1.5)
+        task = asyncio.create_task(running)
+        while not (task.done() or twilio.placed):
+            await asyncio.sleep(0.05)
+        task.cancel()  # a phone is ringing: stop, like Ctrl-C. Does nothing if main() has already returned
+        return await task
 
     return twilio, go
 
@@ -210,7 +305,7 @@ def testNothingIsDialledWhenTheTunnelLeadsElsewhere(monkeypatch, capsys):
 
 def testStoppingHangsUpTheRingingPhone(monkeypatch):
     twilio, go = command(monkeypatch)
-    with pytest.raises(TimeoutError):  # stopped from outside, like Ctrl-C
+    with pytest.raises(asyncio.CancelledError):
         asyncio.run(go())
     assert [call.to for call in twilio.placed] == [TRAVELLER] and twilio.hungUp == ["CA1"]
 

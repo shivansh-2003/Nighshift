@@ -116,8 +116,9 @@ Where the code differs from the design below:
 - **The finaliser doesn't wait.** The status callback, the end of the conversation and the reconciler each call it; whoever comes when everything is known finishes.
 - **Escalations are per reason** (`esc:{journey_id}:{reason}`). An SOS pressed after an earlier alert is over alerts again; one pressed while it is running doesn't.
 - **`help_requested` on a check-in** is sent to the API as `sos`, but the contact is told "asked NightShift for help", not "pressed the SOS button".
+- **A time limit is supported but not sent by the web app yet:** with `retry_policy.time_limit_min`, a missed check-in alerts the contact if the next call would start later than that after the check-in was due.
 - **The contact is tried three times**, 2 minutes apart, then `contact_not_reached` is logged. A failed text is logged as `contact_sms_failed` and doesn't stop the call.
-- **"Safe" and "help" both need the words and the model to agree**; otherwise the bot asks again. After danger words, only a clear "no" to "Do you need help?" counts as safe, and hanging up counts as help.
+- **The check-in uses no model** (27 Dec 2026). It is "safe" only if every word is known and harmless; otherwise the bot asks again. A plain cry for help alerts at once. After danger words, only a clear "no" to "Do you need help?" counts as safe, and hanging up counts as help.
 
 Not built: finishing live calls before a restart (they are cut after 20 s, then retried), sharing `live` between several processes, a Render entry in `render.yaml`.
 

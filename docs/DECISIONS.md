@@ -129,3 +129,14 @@ Spec §0.6 says not to invent safety behaviour. These are the places where the s
 - **Observability:** `/readyz` reports the last scheduler tick and outbox lag, and returns 503 only if the scheduler is enabled but has stopped (no calls would be announced). It does not fail on a Redis outage, which would take the API out of rotation for nothing. `/metrics` (service token) has Prometheus text: outbox gauges, and per-process counters for expired leases, stuck calls and claim conflicts. The scheduler logs an error every tick while an `sos.requested` row has been undelivered for more than 30 s; point the log alert there. Logs are one JSON object per line with a request id (`X-Request-ID` echoed) and phone numbers masked.
 - **Retention (proposed policy, change the settings if you disagree):** delivered outbox rows 7 days (`OUTBOX_RETENTION_DAYS`); call detail on check-ins 90 days (`OUTCOME_DETAIL_DAYS`); finished journeys and their event logs are kept forever by default (`JOURNEY_RETENTION_DAYS=0`), because deleting a traveller's history is a product decision. The worker runs the cleanup hourly. Langfuse trace retention is a project setting in Langfuse, not something this service controls: set it there.
 - **Smart turn detection is not wired.** Whether it helps latency needs measuring on real calls, and there is nothing to measure against yet. Add it when the voice latency numbers say turn-ending is the slow part.
+
+## Voice campaigns without the web app, 27 Dec 2026
+
+- **The traveller's call uses no model.** Words decide, by allowlist: one unknown word means "ask again". A list of doubtful words was not enough: "Yes, my driver is acting weird" counted as safe.
+- **Only the last question heard can be answered.** Before, "Yes" to "Are you there?" counted as "I'm okay".
+- **A plain cry for help ("help me", "call the police") alerts at once.** Other danger words ask "Do you need help?" first, and anything but a clear no alerts.
+- **`campaign.py` never reads `REDIS_URL`.** That is the web app's Redis, and the campaign would take its check-in events. It uses memory, or `--redis`, and refuses a Redis that holds the web app's events.
+- **`campaign.py` always obeys `DIAL_ALLOWLIST`,** even with `APP_ENV=production`.
+- **The time limit counts from when the check-in was due** and is optional (`retry_policy.time_limit_min`), so the web app needs no change until it wants one.
+- **The bot no longer says it will try another contact,** because there is only one. If the contact is never reached in three calls, that is logged and the alert stops. Still to decide before real users.
+- **Known gap:** a stranger who answers the traveller's phone and says only "yes" counts as safe. Asking "Is this Asha?" first would help, at the cost of one more question on every call.

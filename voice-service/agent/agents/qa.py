@@ -58,7 +58,7 @@ class QaAgent:
             return turn.handOff("closing", action=action, actionDetail=str(args.get("detail") or "")[:200]), {}
         if "request_next_contact" in calls:
             detail = str(calls["request_next_contact"].get("detail") or "")[:200]
-            return turn.end(turn.scripts.nextContact(), "declined", actionDetail=detail), {}
+            return turn.end(turn.scripts.cannotHelp(), "declined", actionDetail=detail), {}
         if "repeat_briefing" in calls:
             return turn.handOff("briefing", repeats=turn.state.get("repeats", 0) + 1), {}
         if "hold" in calls:

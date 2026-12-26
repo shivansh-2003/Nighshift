@@ -1,6 +1,7 @@
 """Whole conversations through the graph with a fake model: events in, speech, effects and result out."""
 
 import asyncio
+import re
 from datetime import datetime
 
 import pytest
@@ -10,8 +11,10 @@ from agent.facts import buildIncidentFacts
 from agent.graph import CallContext, buildGraph
 from agent.scripts import Scripts
 from agent.tests.test_facts_scripts import NOW, context
+from agent.tools import FAILURES
 
 SMS = {"smsSentAt": NOW}
+PROMISE = re.compile(r"someone else|(?:another|next) (?:contact|person|way)")
 
 
 class FakeModel:
@@ -341,14 +344,22 @@ def testActionQuestionCutOffBeforeItPlayedIsAskedAgain():
 def testActionQuestionHeardOnceIsNotAskedAgainLater():
     call = briefed("At 9:45 PM.", "At 9:45 PM.", "At 9:45 PM.")
     call.user("when?")
-    call.user("when again?", heard="At 9:45 PM. Can you try calling Asha, or go there, now? Or should")
+    call.user("when again?", heard="At 9:45 PM. Can you try calling Asha, or go there, now?")
     assert "Can you try calling Asha" not in call.user("sorry, when?")
 
 
-def testDecliningEndsTheCallForTheNextContact():
+def testDecliningEndsTheCallAndPromisesNoOneElse():
     call = briefed(("request_next_contact", {"reason": "cannot_help"}))
-    assert "another contact" in call.user("I'm abroad, I can't help")
+    said = call.user("I'm abroad, I can't help")
+    assert "Goodbye" in said and "112" in said and not PROMISE.search(said)
     assert call.ends == ["declined"] and call.hangUp("declined")["data"]["result"] == "declined"
+
+
+def testNoLinePromisesAnotherContact():
+    """There is only one contact, so nobody else will be called."""
+    lines = briefed().scripts
+    for said in [lines.actionQuestion(), *(lines.exitLine(reason) for reason in FAILURES)]:
+        assert not PROMISE.search(said), said
 
 
 def testFinishingWithoutAnActionAsksForOneFirst():

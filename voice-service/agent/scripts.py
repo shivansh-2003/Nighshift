@@ -64,10 +64,10 @@ class Scripts:
     def exitLine(self, reason: str) -> str:
         return {
             "wrong_person": "Sorry for the trouble. Goodbye.",
-            "not_available": "Thank you, we'll try another way. Goodbye.",
+            "not_available": "Thank you. Goodbye.",
             "declined": "Understood. Sorry to bother you. Goodbye.",
-            "child_or_unclear": "Thank you, we'll try another way. Goodbye.",
-            "bad_audio": "Sorry, the line isn't clear enough. We'll try another way. Goodbye.",
+            "child_or_unclear": "Thank you. Goodbye.",
+            "bad_audio": "Sorry, the line isn't clear enough. Goodbye.",
         }[reason]
 
     # ----- briefing -----
@@ -149,7 +149,7 @@ class Scripts:
     # ----- questions -----
 
     def actionQuestion(self) -> str:
-        return f"Can you try calling {self.name}, or go there, now? Or should I try someone else?"
+        return f"Can you try calling {self.name}, or go there, now?"
 
     def unknown(self) -> str:
         return "I don't know that. I only have what the app recorded."
@@ -157,8 +157,12 @@ class Scripts:
     def sayAgain(self) -> str:
         return "Sorry, I didn't get that. Could you say it again?"
 
-    def nextContact(self) -> str:
-        return "Understood. I'll try another contact. Thank you. Goodbye."
+    def cannotHelp(self) -> str:
+        """There is only one contact, so this must not sound as if someone else will be called."""
+        return (
+            f"Understood. I can't call anyone else, so please tell anyone who might reach {self.name}. "
+            f"If you think {self.name} is in danger, call {self.facts.emergencyNumber}. Goodbye."
+        )
 
     # ----- closing -----
 

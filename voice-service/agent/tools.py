@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 ACTIONS = ("going_to_location", "calling_traveller", "calling_police", "staying_available", "other")
-# Only these stop the next contact being called.
+# Only these count as someone acting on the alert.
 COMMITMENTS = ("going_to_location", "calling_traveller", "calling_police")
 CONFIRM_METHODS = ("name", "relationship", "self_identified")
 # mark_failed reason -> call result

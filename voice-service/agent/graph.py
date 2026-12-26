@@ -67,9 +67,7 @@ class Router:
         elif heard:  # empty when they spoke twice in a row: what they heard before still counts
             update["questionHeard"] = justAsked(state["event"]["heard"], facts)
         if state.get("actionAsked") and not state.get("actionHeard"):
-            # The first sentence is the question; "Or should I try someone else?" may be talked over.
-            question = Scripts(facts, now).actionQuestion().partition("?")[0]
-            update["actionAsked"] = update["actionHeard"] = compact(question) in heard
+            update["actionAsked"] = update["actionHeard"] = compact(Scripts(facts, now).actionQuestion()) in heard
         remaining = list(state.get("remaining", []))
         for key, text in state.get("sent", []):
             if compact(text) not in heard:

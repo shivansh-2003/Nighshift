@@ -30,7 +30,7 @@ class ClosingAgent:
         reply = await turn.ask(closingPrompt(turn.scripts, state.get("action")), self.toolsFor(turn))
         if "request_next_contact" in reply.calls:
             detail = str(reply.calls["request_next_contact"].get("detail") or "")[:200]
-            return turn.end(turn.scripts.nextContact(), "declined", action=None, actionDetail=detail)
+            return turn.end(turn.scripts.cannotHelp(), "declined", action=None, actionDetail=detail)
         if "record_contact_action" in reply.calls:
             action = oneOf(reply.calls["record_contact_action"].get("action"), ACTIONS, "other")
             turn.say(turn.scripts.recap(action))

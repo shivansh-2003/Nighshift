@@ -1,4 +1,4 @@
-"""Call a real phone with the dummy contact alert. One command starts the server, dials, and stops when the call ends.
+"""Call a real phone with the dummy contact alert, or the check-in with --checkin. One command starts the server, dials, and stops when the call ends.
 
     ngrok http 7860                         (in another terminal; prints your public https:// address)
     cd voice-service
@@ -30,7 +30,7 @@ from twilio.base.exceptions import TwilioRestException
 from twilio.rest import Client
 
 from audio.pipeline import session_log
-from bot import contactCall, printCheatSheet
+from bot import dummyCall, printCheatSheet
 from dialer.line import ENDED, RING_S, STREAM_PATH, openStream, phoneNumber, publicHost, streamTwiml, timeLimit
 from dummy import SCENARIOS, asIfNow
 
@@ -85,7 +85,7 @@ async def tunnelWorks(host: str, line: PhoneLine) -> bool:
         return False
 
 
-async def callPhone(client: Client, line: PhoneLine, to: str, stopping: Callable[[], bool]) -> str:
+async def callPhone(client: Client, line: PhoneLine, to: str, stopping: Callable[[], bool], purpose: str) -> str:
     """Dial, follow the call until it ends, and never leave it running. Returns Twilio's last status."""
     # In threads: Twilio's client blocks, which would freeze the audio.
     call = await asyncio.to_thread(
@@ -94,7 +94,7 @@ async def callPhone(client: Client, line: PhoneLine, to: str, stopping: Callable
         from_=os.environ["TWILIO_FROM_NUMBER"],
         twiml=line.twiml(),
         timeout=RING_S,
-        time_limit=timeLimit("contact_alert"),
+        time_limit=timeLimit(purpose),
     )
     print(f"Dialling. Twilio call {call.sid}")
     status = ""
@@ -121,12 +121,12 @@ async def callPhone(client: Client, line: PhoneLine, to: str, stopping: Callable
     return status
 
 
-async def main(to: str, host: str, port: int) -> None:
-    scenario = asIfNow(SCENARIOS["contactAlert"], datetime.now(UTC))
+async def main(to: str, host: str, port: int, scenarioName: str) -> None:
+    scenario = asIfNow(SCENARIOS[scenarioName], datetime.now(UTC))
 
     async def converse(websocket: WebSocket, callSid: str) -> None:
         with session_log(Path(__file__).with_name("logs"), prefix="phone") as log:
-            call = contactCall(scenario, callSid, log, transport="twilio")
+            call = dummyCall(scenario, callSid, log, transport="twilio")
             transport = await create_transport(WebSocketRunnerArguments(websocket), call.audio.transport_params())
             await call.run(transport)
 
@@ -142,7 +142,7 @@ async def main(to: str, host: str, port: int) -> None:
             return
         printCheatSheet(scenario)
         client = Client(os.environ["TWILIO_ACCOUNT_SID"], os.environ["TWILIO_AUTH_TOKEN"])
-        status = await callPhone(client, line, to, lambda: server.should_exit)
+        status = await callPhone(client, line, to, lambda: server.should_exit, scenario["purpose"])
         if status == "completed" and not line.opened:
             print("The call was answered but its audio never reached this server. See Twilio console > Monitor > Logs.")
     except TwilioRestException as error:
@@ -153,18 +153,19 @@ async def main(to: str, host: str, port: int) -> None:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Call a phone with the dummy contact alert.")
+    parser = argparse.ArgumentParser(description="Call a phone with a dummy conversation.")
     parser.add_argument("to", type=phoneNumber, help="the number to call, like +919876543210")
     parser.add_argument(
         "--url", type=publicHost, default=os.getenv("VOICE_PUBLIC_URL") or None, help="your tunnel's https:// address"
     )
     parser.add_argument("--port", type=int, default=7860)
+    parser.add_argument("--checkin", action="store_true", help='ask the traveller "Are you okay?" instead')
     args = parser.parse_args()
     if not args.url:
         parser.error("give --url, or set VOICE_PUBLIC_URL in .env")
     if missing := [name for name in SECRETS if not os.getenv(name)]:
         parser.error(f"missing in .env: {', '.join(missing)}")
     try:
-        asyncio.run(main(args.to, args.url, args.port))
+        asyncio.run(main(args.to, args.url, args.port, "checkin" if args.checkin else "contactAlert"))
     except KeyboardInterrupt:
         pass

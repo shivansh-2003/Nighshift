@@ -17,6 +17,8 @@ from starlette.websockets import WebSocketDisconnect  # noqa: E402
 from twilio.request_validator import RequestValidator  # noqa: E402
 
 import phone  # noqa: E402
+from call import CheckInCall, ContactCall  # noqa: E402
+from dummy import SCENARIOS  # noqa: E402
 
 HOST = "x.ngrok-free.app"
 
@@ -83,14 +85,21 @@ def dial(monkeypatch, twilio, stopping=lambda: False):
 
     monkeypatch.setenv("TWILIO_FROM_NUMBER", "+12025550199")
     monkeypatch.setattr(phone.asyncio, "sleep", noWait)
-    return asyncio.run(phone.callPhone(twilio, makeLine()[0], "+12025550101", stopping))
+    return asyncio.run(phone.callPhone(twilio, makeLine()[0], "+12025550101", stopping, "checkin"))
 
 
 def testUnansweredCallIsFollowedToItsEnd(monkeypatch):
     twilio = FakeTwilio("queued", "ringing", "no-answer")
     assert dial(monkeypatch, twilio) == "no-answer"
     assert twilio.created["to"] == "+12025550101" and "url" not in twilio.created
-    assert twilio.updates == []
+    assert twilio.updates == [] and twilio.created["time_limit"] == phone.timeLimit("checkin")
+
+
+@pytest.mark.parametrize("name, kind", [("checkin", CheckInCall), ("contactAlert", ContactCall)])
+def testTheScenarioDecidesWhichConversationIsHeld(monkeypatch, name, kind):
+    for key in ("OPENAI_API_KEY", "ASSEMBLYAI_API_KEY"):
+        monkeypatch.setenv(key, "x")
+    assert type(phone.dummyCall(SCENARIOS[name], "CA1", None, transport="twilio")) is kind
 
 
 def testStoppingTheScriptHangsUp(monkeypatch):

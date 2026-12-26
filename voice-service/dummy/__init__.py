@@ -28,7 +28,8 @@ def asIfNow(scenario: dict, now: datetime) -> dict:
 
     Without it the bot would say a check-in was missed two days ago and the arrival time has long passed.
     """
-    latest = max(event["occurred_at"] for event in scenario["callContext"]["recent_events"])
+    context = scenario["callContext"]
+    latest = max([e["occurred_at"] for e in context["recent_events"]] + [c["due_at"] for c in context["checkins"]])
     shift = now - timedelta(minutes=1) - datetime.fromisoformat(latest)
 
     def move(value: Any) -> Any:

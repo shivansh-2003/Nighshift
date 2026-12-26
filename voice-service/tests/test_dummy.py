@@ -36,3 +36,14 @@ def testAsIfNowMovesTheWholeStoryToTheLastFewMinutes():
     assert escalated - missed == timedelta(minutes=10)  # the gaps between events are kept
     assert datetime.fromisoformat(context["expected_arrival_at"]) > now  # still on the way
     assert original["callContext"]["recent_events"][-1]["occurred_at"].startswith("2026-12-21")  # not mutated
+
+
+def testAsIfNowMakesTheOpenCheckInDueAMinuteAgoWithTheLastSafeOneBeforeIt():
+    from datetime import UTC, datetime, timedelta
+
+    from dummy import asIfNow
+
+    now = datetime(2027, 3, 1, 9, 0, tzinfo=UTC)
+    context = asIfNow(SCENARIOS["checkin"], now)["callContext"]
+    assert datetime.fromisoformat(context["checkins"][-1]["due_at"]) == now - timedelta(minutes=1)
+    assert datetime.fromisoformat(context["last_confirmed_checkin_at"]) < now

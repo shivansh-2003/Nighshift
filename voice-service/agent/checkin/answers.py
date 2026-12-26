@@ -28,14 +28,17 @@ RIDE = r"(?:cab|car|taxi|auto|rickshaw|bus|metro|train)"
 
 # Every kind of harmless phrase, tried in this order at each word.
 PHRASES = {
-    "reassure": r"(?:please )?don't worry|no worries|no problems?|no issues|nothing(?:'s| is) wrong|no thanks|no thank you"
-    r"|(?:i )?don't need (?:any |your )?help|no help needed",
+    "reassure": r"(?:please )?don't worry|no worries|no problems?|no issues|nothing(?:'s| is) wrong"
+    r"|no thanks|no thank you|(?:i )?don't need (?:any |your )?help|no help needed",
     "bad": rf"(?:{AM} )?not (?:{HOW} )*{FINE}|{AM} not$",
-    "fine": rf"{AM} (?:{HOW} )*{FINE}|(?:it's )?(?:{HOW} )+{FINE}|(?:all's|everything's|everything is) (?:{HOW} )*{FINE}",
+    "fine": rf"{AM} (?:{HOW} )*{FINE}|(?:it's )?(?:{HOW} )+{FINE}"
+    rf"|(?:all's|everything's|everything is) (?:{HOW} )*{FINE}",
     "hello": r"hello|hi|hey|good (?:morning|afternoon|evening)",
-    "chat": r"(?:thanks|thank you)(?: (?:so|very) much)?(?: for (?:asking|calling|checking)(?: in)?)?|sorry|bye|goodbye|good night|oh|um|uh|now|sir|ma'am|madam"
+    "chat": r"(?:thanks|thank you)(?: (?:so|very) much)?(?: for (?:asking|calling|checking)(?: in)?)?"
+    r"|sorry|bye|goodbye|good night|oh|um|uh|now|sir|ma'am|madam"
     rf"|(?:{AM} )?(?:(?:still|now|just|nearly|almost|already) )*"
-    rf"(?:home|at home|there|here|walking|driving|travelling|traveling|on (?:my|the) way(?: home)?|(?:in|on) (?:the|a|my) {RIDE})"
+    rf"(?:home|at home|there|here|walking|driving|travelling|traveling"
+    rf"|on (?:my|the) way(?: home)?|(?:in|on) (?:the|a|my) {RIDE})"
     r"|(?:i've |i )?(?:just )?(?:reached|arrived)(?: home)?",
     "yes": r"(?:yes|yeah|yep|yup|yah|haan)(?: (?:i am|we are))?|i am|we are",
     "no": r"no|nope|nah",
@@ -46,10 +49,14 @@ REASSURING = re.compile(rf"\b(?:{PHRASES['reassure']})\b")
 
 # Plain requests. Everything else in DEFAULT_EMERGENCY_PHRASES and WORRY is checked with a question first.
 CRIES = ("help me", "need help", "need some help", "need your help", "please help", "get help", "send help",
-         "call for help", "save me", "sos", "call the police", "call police", "call my contact")  # fmt: skip
+         "call for help", "save me", "sos", "call my contact", "need a doctor", "call a doctor", "need an ambulance",
+         "call an ambulance", "send an ambulance", "need the police", "need police", "call the police", "call police",
+         "send the police", "send police")  # fmt: skip
 CRY = re.compile(r"help(?: (?:help|please))*")
 WORRY = re.compile(
-    rf"\bnot (?:{HOW} )*{FINE}\b|\bnot really\b|\b(?:won't|not|didn't) (?:stop|stopping|let|letting)\b|\bwrong way\b|"
+    rf"\bnot (?:{HOW} )*{FINE}\b|\bnot really\b|\b(?:won't|not|didn't) (?:stop|stopping|let|letting)\b|"
+    r"\b(?:wrong|different) (?:way|turn|car|cab|taxi|road|route)\b|"
+    r"\bplease come\b|\bcome (?:fast|quick|quickly)\b|\b(?:police|ambulance|doctor|hospital|breathe|breathing)\b|"
     r"\b(?:scared|afraid|frightened|terrified|nervous|worried|hurt\w*|injur\w*|bleed\w*|accident|crash\w*|lost|stuck|"
     r"stranded|trapped|attack\w*|robbed|stole\w*|threat\w*|follow\w*|chas(?:ed|ing)|drunk|weird|strange|creepy|unsafe|"
     r"danger\w*|trouble|problems?|sick|unwell|faint\w*|dizzy|kidnap\w*|knife|gun)\b"
@@ -97,7 +104,7 @@ def wordsSay(text: str, asked: Question | None) -> Meaning | None:
         return "safe" if answered and kinds & {"no", "reassure"} else None
     if asked == "okay":
         if "no" in kinds:
-            return "help" if answered and "yes" not in kinds else "worry"
+            return "help" if answered and not kinds & {"yes", "reassure"} else "worry"
         if answered and kinds & {"yes", "okay"} and "hello" not in kinds:  # "Hello, yes" is how phones are answered
             return "safe"
     return None

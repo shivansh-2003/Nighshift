@@ -1,4 +1,6 @@
-"""Call a real phone with the dummy contact alert, or the check-in with --checkin. One command starts the server, dials, and stops when the call ends.
+"""Call a real phone with the dummy contact alert, or the check-in with --checkin.
+
+One command starts the server, dials, and stops when the call ends.
 
     ngrok http 7860                         (in another terminal; prints your public https:// address)
     cd voice-service

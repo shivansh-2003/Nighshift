@@ -1,4 +1,4 @@
-"""The check-in graph: ask until the answer is clear. Fixed lines and word rules only, so no model and no waiting for one."""
+"""The check-in graph: ask until the answer is clear. Fixed lines and word rules only, no model."""
 
 from __future__ import annotations
 

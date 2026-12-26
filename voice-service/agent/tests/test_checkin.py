@@ -234,3 +234,41 @@ def testEveryExampleIsAnsweredWithoutAModel(asked, text, want, must, never):
     said = call.user(text, heard=asked, emergency=bool(match_emergency(text, DEFAULT_EMERGENCY_PHRASES, is_final=True)))
     assert ([*call.ends, *(["hold"] if call.holds else [])] or ["stay"]) == [want], said
     assert re.search(must, said) and not (never and re.search(never, said)), said
+
+
+# ----- found in the final review -----
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I need a doctor",
+        "Call an ambulance",
+        "I need the police",
+        "Please call an ambulance, quickly",
+        "Send the police",
+    ],
+)
+def testAskingForThePoliceOrADoctorIsACryForHelp(text):
+    assert wordsSay(text, "okay") == wordsSay(text, None) == "help"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Police",
+        "I can't breathe",
+        "Please come fast",
+        "I'm at the hospital",
+        "I'm in the wrong car",
+        "He took a wrong turn",
+    ],
+)
+def testMoreWordsThatAreWorthAQuestion(text):
+    assert wordsSay(text, "okay") == "worry"
+
+
+def testDecliningHelpIsNotACryForIt():
+    assert wordsSay("No, I don't need help", "okay") == "worry"  # so "Do you need help?" settles it
+    assert wordsSay("No, I don't need help", "help") == "safe"
+    assert wordsSay("I don't need a doctor", "okay") != "help"

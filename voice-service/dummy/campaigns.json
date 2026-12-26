@@ -1,0 +1,8 @@
+{
+  "missedThenAlert": {
+    "scenario": "checkin",
+    "callAttempts": 3,
+    "retryGapMin": 2,
+    "timeLimitMin": 10
+  }
+}

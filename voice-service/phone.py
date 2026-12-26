@@ -76,11 +76,11 @@ class PhoneLine:
             self.finished.set()
 
 
-async def tunnelWorks(host: str, line: PhoneLine) -> bool:
+async def tunnelWorks(host: str, serverId: str, path: str = "/health") -> bool:
     """Checked before dialling: otherwise a wrong address means someone answers a dead call."""
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            return (await client.get(f"https://{host}/health")).json() == {"server": line.serverId}
+            return (await client.get(f"https://{host}{path}")).json() == {"server": serverId}
     except (httpx.HTTPError, ValueError):
         return False
 
@@ -137,7 +137,7 @@ async def main(to: str, host: str, port: int, scenarioName: str) -> None:
     while not server.started and not serving.done():
         await asyncio.sleep(0.05)
     try:
-        if not await tunnelWorks(host, line):
+        if not await tunnelWorks(host, line.serverId):
             print(f"https://{host} doesn't lead to this server, so I didn't dial. Is `ngrok http {port}` running?")
             return
         printCheatSheet(scenario)

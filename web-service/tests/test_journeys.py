@@ -37,7 +37,7 @@ async def test_draft_missing_fields_and_defaults(asha):
         "checkin_interval_min": 15,
         "checkin_count": 3,
         "retry_attempts": 2,
-        "share_location": True,
+        "share_location": False,
     }
 
     jid, v = draft["journey"]["id"], draft["journey"]["version"]
@@ -278,7 +278,7 @@ async def test_dashboard_lists_and_sos(asha):
     assert all(j["next_checkin_at"] for j in current)
 
     r = await asha.post(f"{API}/{active['id']}/sos", json={"note": "someone is following me"})
-    assert r.json()["recorded"] and "later version" in r.json()["message"] and "112" in r.json()["message"]
+    assert r.json()["recorded"] and "alerting Priya" in r.json()["message"] and "112" in r.json()["message"]
     events = (await asha.get(f"{API}/{active['id']}")).json()["events"]
     assert events[-1]["kind"] == "help_requested" and events[-1]["provenance"] == "user_reported"
 

@@ -28,6 +28,15 @@ jobs:
         run: uv run alembic upgrade head && uv run alembic check
       - run: uv run pytest -q
 
+  voice-service: # fakes for every outside service, so no keys
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: voice-service } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv run --no-project --python 3.12 --with-requirements requirements.txt python -m pytest -q
+
   web:
     runs-on: ubuntu-latest
     services:

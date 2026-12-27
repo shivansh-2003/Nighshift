@@ -17,114 +17,38 @@ Precedence, lowest to highest:
     4. per-user / per-call overrides           (``call_context["audio"]``)
     5. the transport                           (8 kHz is forced on Twilio)
 
-This module has no Pipecat imports, so it is cheap to import and test.
-"""
+This module has no Pipecat imports, so it is cheap to import and test."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, fields, replace
 from typing import Any, Literal, Mapping
 
+from audio.settings.presets import PURPOSE_PRESETS, SPEECH_PROFILE_PRESETS
+from audio.settings.words import (
+    DEFAULT_BACKCHANNELS,
+    DEFAULT_EMERGENCY_PHRASES,
+    DEFAULT_INTERRUPT_PHRASES,
+    DEFAULT_VOICEMAIL_PHRASES,
+    DEFAULT_WRONG_PERSON_PHRASES,
+)
+
 CallPurpose = Literal["checkin", "sos", "contact_alert", "browser_test"]
+
+
 TransportKind = Literal["webrtc", "twilio"]
+
+
 SpeechProfile = Literal["normal", "hesitant"]
+
+
 STTMode = Literal["min_latency", "balanced", "max_accuracy"]
+
+
 NoiseFilter = Literal["none", "rnnoise", "krisp"]
+
+
 GreetingMode = Literal["llm", "fixed"]
-
-# Sounds people make to show they're listening. They don't stop the agent mid-sentence.
-# "yes", "no", "stop", "wait" are left out on purpose (from bot.py).
-DEFAULT_BACKCHANNELS: frozenset[str] = frozenset(
-    "ah cool er gotcha great hmm mhm mm mmhmm mmm nice oh ok okay right sure uh uhhuh um yeah yep".split()
-)
-
-# Phrases that mean the caller may be in danger. They always interrupt the bot, set
-# the emergency flag, and are reported to the agent at once (no end-of-turn wait).
-DEFAULT_EMERGENCY_PHRASES: tuple[str, ...] = (
-    "help",
-    "help me",
-    "sos",
-    "emergency",
-    "i'm not safe",
-    "i am not safe",
-    "not safe",
-    "i don't feel safe",
-    "i do not feel safe",
-    "danger",
-    "i'm in danger",
-    "someone is following me",
-    "somebody is following me",
-    "being followed",
-    "call the police",
-    "call police",
-    "call my contact",
-    "call for help",
-    "get help",
-    "save me",
-    "let me go",
-    "leave me alone",
-    "get away from me",
-    "i'm scared",
-    "i am scared",
-    "he's hurting me",
-    "she's hurting me",
-    "they're hurting me",
-)
-
-# Words that always cut the bot off, but are not an emergency on their own.
-DEFAULT_INTERRUPT_PHRASES: tuple[str, ...] = (
-    "stop",
-    "wait",
-    "hold on",
-    "hang on",
-    "shut up",
-    "quiet",
-    "no",
-)
-
-# First things a voicemail greeting or carrier message says.
-DEFAULT_VOICEMAIL_PHRASES: tuple[str, ...] = (
-    "leave a message",
-    "leave your message",
-    "after the tone",
-    "after the beep",
-    "at the tone",
-    "record your message",
-    "not available",
-    "unavailable",
-    "can't take your call",
-    "cannot take your call",
-    "can't come to the phone",
-    "you've reached",
-    "you have reached",
-    "voicemail",
-    "voice mail",
-    "mailbox",
-    "the number you have dialed",
-    "the number you have called",
-    "the person you are calling",
-    "is not reachable",
-    "switched off",
-    "please try again later",
-    "not in service",
-)
-
-# What someone says when the call reached the wrong person.
-DEFAULT_WRONG_PERSON_PHRASES: tuple[str, ...] = (
-    "wrong number",
-    "you have the wrong",
-    "you've got the wrong",
-    "no one by that name",
-    "nobody by that name",
-    "no one here by that name",
-    "there's no",
-    "doesn't live here",
-    "does not live here",
-    "i don't know who that is",
-    "i don't know anyone",
-    "who are you looking for",
-    "who is this for",
-)
 
 
 @dataclass(frozen=True)
@@ -294,6 +218,8 @@ class AudioSettings:
         for key in ("transport", "user_first_name", "safe_word"):
             if ctx.get(key):
                 values[key] = ctx[key]
+        if purpose == "contact_alert":
+            values.pop("safe_word", None)  # the traveller's code word means nothing on this call
         if ctx.get("call_id") or ctx.get("call_sid"):
             values["call_id"] = ctx.get("call_id") or ctx.get("call_sid")
         if ctx.get("keyterms"):
@@ -336,49 +262,3 @@ class AudioSettings:
             "has_safe_word": bool(self.safe_word),
             "noise_filter": self.noise_filter,
         }
-
-
-# Per call purpose. Values here are starting points to tune on real calls.
-PURPOSE_PRESETS: dict[str, dict[str, Any]] = {
-    "browser_test": {},
-    "checkin": {
-        "transport": "twilio",
-        "min_turn_silence_ms": 300,
-        "silence_prompt_after_s": 8.0,
-        "max_silence_prompts": 2,
-        "greeting_mode": "fixed",
-        "greeting_text": "Hi, it's NightShift, checking in on your journey. Are you okay?",
-        "max_call_duration_s": 300.0,
-    },
-    "sos": {
-        "transport": "twilio",
-        "stt_mode": "min_latency",
-        "min_turn_silence_ms": 200,
-        "silence_prompt_after_s": 5.0,
-        "max_silence_prompts": 1,
-        "silence_is_emergency": True,
-        "greeting_mode": "fixed",
-        "greeting_text": "This is NightShift. I'm here. Are you safe right now?",
-        "max_call_duration_s": 900.0,
-    },
-    "contact_alert": {
-        "transport": "twilio",
-        "min_turn_silence_ms": 300,
-        "silence_prompt_after_s": 6.0,
-        "max_silence_prompts": 1,
-        "greeting_mode": "fixed",
-        "greeting_text": "Hello, this is NightShift, calling with an urgent safety alert.",
-        "max_call_duration_s": 300.0,
-    },
-}
-
-# Per speech style of the user, saved on their profile.
-SPEECH_PROFILE_PRESETS: dict[str, dict[str, Any]] = {
-    "normal": {},
-    # Slow, hesitant or stressed speakers: wait longer before taking the turn.
-    "hesitant": {
-        "min_turn_silence_ms": 500,
-        "stt_mode": "max_accuracy",
-        "silence_prompt_after_s": 12.0,
-    },
-}

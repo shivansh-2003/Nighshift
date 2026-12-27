@@ -6,10 +6,11 @@ Choices made while building, each with a one-line reason. Newest sections at the
 
 Spec §0.6 says not to invent safety behaviour. These are the places where the spec left a gap and I picked the most conservative reading; each needs a yes from the product owner.
 
-- **SOS records, it doesn't notify.** Web and voice SOS write an event and an `sos.requested` outbox item, and tell the traveller plainly that NightShift can't contact anyone yet and to call 112. Nothing in this repo can place a call or send a message, and claiming otherwise would be dangerous.
+- **SOS texts the contact from this service.** Web and voice SOS write an event, an `sos.requested` outbox item and a queued text, so an alert needs neither Redis nor the voice service. The traveller is told who is being alerted, or that nobody can be, and always to call 112; never that someone was reached.
 - **`help_requested` outcomes don't escalate by themselves.** The calling service decides and calls `/escalate`, keeping one place that triggers escalation.
 - **An escalated journey can still be completed or cancelled** by the traveller ("I'm home" after a missed call is the common case).
-- **`consent_status` `NULL` counts as eligible** (spec: column present and `NULL` for now); any other value except `accepted` blocks a contact from being chosen, restored by undo, or used.
+- **`consent_status` `NULL` counts as eligible only while `CONSENT_REQUIRED` is off**; any other value except `accepted` blocks a contact from being chosen, restored by undo, or used.
+- **An alert says only what both sides agreed to.** Journey details and location need the traveller's and the contact's permission, and location is off until the traveller turns it on. Only the newest position is kept, and it is deleted 24 hours after the journey ends (48 hours old at most).
 - **Pauses end at most 60 min after the expected arrival**, and check-ins inside the window collapse into one at its end, so a pause can't silently switch monitoring off.
 - **A scheduled journey that comes due while another is active stays scheduled** rather than starting a second active journey (only one may be active).
 
@@ -23,6 +24,7 @@ Spec §0.6 says not to invent safety behaviour. These are the places where the s
 - No `share_location` change type, because it isn't in the spec's change enum. It's set in the draft or the defaults.
 - Changes made through the internal API are logged with `actor=traveller_voice_call`: the traveller said them on the call. The calling service's own writes use `calling_service`.
 - Draft responses include `checkin_preview`, the times calls would happen if the traveller started now. The review screen and the voice agent both read it, so neither computes times.
+- Texts go to Twilio's Messages API with `httpx`, not Twilio's library: it is one request, and the library blocks the event loop. An API key sends; the auth token only checks delivery results.
 - Problem-details extras can't override `type`, `title`, `status` or `detail`. A check-in `409` once returned `"status": "claimed"`.
 
 ## API and auth
@@ -100,7 +102,8 @@ Spec §0.6 says not to invent safety behaviour. These are the places where the s
 - Landing copy says calls and contact alerts aren't live yet, because the calling service isn't built.
 - "Hear a check-in" uses the browser's speech synthesis; there is no recorded audio sample.
 - The sticky scroll scene is a simple three-card reveal.
-- Not built: trusted-contact invitation (iteration 4), `/how-it-works`, Privacy and Terms pages.
+- `web` sends a fresh position every 30 seconds while the journey page is open, not `watchPosition`, which stays silent while someone stands still and would make a right position look old.
+- Not built: `/how-it-works`, Privacy and Terms pages.
 - To test without touching real data: run a second API and web build, then `WEB_URL=… API_ORIGIN=… pnpm e2e`.
 
 ## Voice-service plumbing, 20 Dec 2026
@@ -129,3 +132,14 @@ Spec §0.6 says not to invent safety behaviour. These are the places where the s
 - **Observability:** `/readyz` reports the last scheduler tick and outbox lag, and returns 503 only if the scheduler is enabled but has stopped (no calls would be announced). It does not fail on a Redis outage, which would take the API out of rotation for nothing. `/metrics` (service token) has Prometheus text: outbox gauges, and per-process counters for expired leases, stuck calls and claim conflicts. The scheduler logs an error every tick while an `sos.requested` row has been undelivered for more than 30 s; point the log alert there. Logs are one JSON object per line with a request id (`X-Request-ID` echoed) and phone numbers masked.
 - **Retention (proposed policy, change the settings if you disagree):** delivered outbox rows 7 days (`OUTBOX_RETENTION_DAYS`); call detail on check-ins 90 days (`OUTCOME_DETAIL_DAYS`); finished journeys and their event logs are kept forever by default (`JOURNEY_RETENTION_DAYS=0`), because deleting a traveller's history is a product decision. The worker runs the cleanup hourly. Langfuse trace retention is a project setting in Langfuse, not something this service controls: set it there.
 - **Smart turn detection is not wired.** Whether it helps latency needs measuring on real calls, and there is nothing to measure against yet. Add it when the voice latency numbers say turn-ending is the slow part.
+
+## Voice campaigns without the web app, 27 Dec 2026
+
+- **The traveller's call uses no model.** Words decide, by allowlist: one unknown word means "ask again". A list of doubtful words was not enough: "Yes, my driver is acting weird" counted as safe.
+- **Only the last question heard can be answered.** Before, "Yes" to "Are you there?" counted as "I'm okay".
+- **A plain cry for help ("help me", "call the police") alerts at once.** Other danger words ask "Do you need help?" first, and anything but a clear no alerts.
+- **`campaign.py` never reads `REDIS_URL`.** That is the web app's Redis, and the campaign would take its check-in events. It uses memory, or `--redis`, and refuses a Redis that holds the web app's events.
+- **`campaign.py` always obeys `DIAL_ALLOWLIST`,** even with `APP_ENV=production`.
+- **The time limit counts from when the check-in was due** and is optional (`retry_policy.time_limit_min`), so the web app needs no change until it wants one.
+- **The bot no longer says it will try another contact,** because there is only one. If the contact is never reached in three calls, that is logged and the alert stops. Still to decide before real users.
+- **Known gap:** a stranger who answers the traveller's phone and says only "yes" counts as safe. Asking "Is this Asha?" first would help, at the cost of one more question on every call.

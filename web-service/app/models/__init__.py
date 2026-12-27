@@ -4,13 +4,18 @@ from app.models.base import Base, Timestamps, pg_enum, uuid_pk
 from app.models.contacts import EmergencyContact
 from app.models.enums import (
     Actor,
+    AlertKind,
     ChangeStatus,
     CheckInStatus,
+    CodePurpose,
     ConsentStatus,
     EscalationPreference,
+    InvitationStatus,
     JourneyStatus,
     LocationSharing,
     Provenance,
+    SmsKind,
+    SmsStatus,
     Via,
     VoicePurpose,
 )
@@ -23,6 +28,7 @@ from app.models.journeys import (
     JourneyEvent,
     OutboxEvent,
 )
+from app.models.messaging import Alert, ContactInvitation, SmsCode, SmsMessage
 from app.models.users import AuthSession, JourneyDefaults, User, VoiceSessionToken
 
 __all__ = [
@@ -53,4 +59,13 @@ __all__ = [
     "JourneyChangeRow",
     "CheckIn",
     "OutboxEvent",
+    "Alert",
+    "AlertKind",
+    "CodePurpose",
+    "ContactInvitation",
+    "InvitationStatus",
+    "SmsCode",
+    "SmsKind",
+    "SmsMessage",
+    "SmsStatus",
 ]

@@ -261,9 +261,8 @@ async def _apply(
                 journey.destination_label = p["destination_label"]
                 event = "destination_changed"
             case "set_escalation_contact":
+                await check_contact(db, user, uuid.UUID(p["contact_id"]))
                 contact = await contacts.get_contact(db, user.id, uuid.UUID(p["contact_id"]))
-                if not contacts.is_escalation_eligible(contact):
-                    raise Invalid(f"{contact.name} can't be your escalation contact yet.")
                 journey.escalation_contact_id = contact.id
                 summary = f"If you don't answer, NightShift will contact {contact.name}."
                 event = "escalation_contact_changed"

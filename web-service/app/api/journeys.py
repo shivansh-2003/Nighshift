@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import CurrentUser, token_user_id
 from app.core.db import DB, SessionLocal
 from app.core.errors import Invalid
-from app.domain import changes, contacts, journeys
+from app.domain import changes, contacts, journeys, location
 from app.domain.journeys import S
 from app.domain.nlu_types import JourneyChangeSet, JourneyDraft
 from app.models import Actor, CheckIn, CheckInStatus, Journey, JourneyChangeRow, JourneyEvent, User, Via
@@ -26,7 +26,9 @@ from app.schemas import (
     DraftPatch,
     JourneyDetail,
     JourneySummary,
+    LocationSaved,
     Page,
+    Position,
     Proposal,
     SosRequest,
     SosResult,
@@ -288,5 +290,17 @@ async def complete(
 @router.post("/{journey_id}/sos", response_model=SosResult)
 async def sos(journey_id: uuid.UUID, user: CurrentUser, db: DB, body: SosRequest | None = None) -> SosResult:
     journey = await journeys.get_journey(db, user.id, journey_id)
-    await journeys.request_sos(db, journey, Actor.traveller_web, body.note if body else None)
-    return SosResult(recorded=True, message=journeys.SOS_MESSAGE)
+    message = await journeys.request_sos(db, journey, Actor.traveller_web, body.note if body else None)
+    return SosResult(recorded=True, message=message)
+
+
+@router.put("/{journey_id}/location", response_model=LocationSaved)
+async def save_location(journey_id: uuid.UUID, body: Position, user: CurrentUser, db: DB) -> LocationSaved:
+    """`saved: false` means ignored: sharing is off, the journey isn't under way, or a newer one is saved."""
+    journey = await journeys.get_journey(db, user.id, journey_id, lock=True)
+    return LocationSaved(saved=await location.save(db, journey, **body.model_dump()))
+
+
+@router.delete("/{journey_id}/location", status_code=204)
+async def stop_sharing_location(journey_id: uuid.UUID, user: CurrentUser, db: DB) -> None:
+    await location.stop(db, await journeys.get_journey(db, user.id, journey_id, lock=True))

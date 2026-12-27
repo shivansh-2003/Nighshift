@@ -1,0 +1,4 @@
+-r agent/requirements.txt
+twilio==9.14.1
+redis==8.2.1
+fakeredis[lua]==2.42.0

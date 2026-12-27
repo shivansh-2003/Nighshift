@@ -3,12 +3,17 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
-from app.models import (
-    ConsentStatus,
-)
+from app.domain.contacts import is_escalation_eligible
+from app.models import ConsentStatus, SmsStatus
 from app.schemas.base import ORM, Lang
+
+
+class Permissions(BaseModel):
+    calls: bool
+    journey: bool
+    location: bool
 
 
 class ContactIn(BaseModel):
@@ -27,6 +32,14 @@ class ContactUpdate(BaseModel):
     aliases: list[str] | None = Field(None, max_length=10)
     preferred_language: Lang | None = None
     priority: int | None = None
+    traveller_permissions: Permissions | None = None
+
+
+class Invitation(ORM):
+    """The one still waiting for an answer."""
+
+    expires_at: datetime
+    reminded_at: datetime | None
 
 
 class Contact(ORM):
@@ -38,4 +51,24 @@ class Contact(ORM):
     preferred_language: str | None
     priority: int
     consent_status: ConsentStatus | None
+    consent_updated_at: datetime | None
+    traveller_permissions: dict[str, bool]
+    contact_permissions: dict[str, bool]
+    invitation: Invitation | None = None
     deleted_at: datetime | None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def eligible(self) -> bool:
+        """Can be alerted now. Only the server knows: it depends on CONSENT_REQUIRED."""
+        return is_escalation_eligible(self)  # type: ignore[arg-type]  # the fields it reads are here too
+
+
+class Message(ORM):
+    """A text we sent to a contact. The words aren't kept."""
+
+    kind: str
+    status: SmsStatus
+    created_at: datetime
+    sent_at: datetime | None
+    error_code: str | None

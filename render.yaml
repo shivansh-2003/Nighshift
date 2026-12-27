@@ -27,6 +27,19 @@ services:
       - { key: SARVAM_API_KEY, sync: false }
       - { key: LANGFUSE_PUBLIC_KEY, sync: false }
       - { key: LANGFUSE_SECRET_KEY, sync: false }
+      # Texts to contacts. Keep CONSENT_REQUIRED the same on both services; turn it on when no
+      # journey is open.
+      - { key: TWILIO_ACCOUNT_SID, sync: false }
+      - { key: TWILIO_AUTH_TOKEN, sync: false } # checks Twilio's delivery results
+      - { key: TWILIO_API_KEY, sync: false } # sends the texts
+      - { key: TWILIO_API_SECRET, sync: false }
+      - { key: TWILIO_FROM_NUMBER, sync: false }
+      - { key: SMS_ALLOWLIST, sync: false } # while testing: only these numbers. Empty means everyone
+      - { key: PUBLIC_WEB_BASE, sync: false } # https://<the web app's host>, for links in texts
+      - { key: PUBLIC_API_BASE, sync: false } # https://<this service's host>, for Twilio's delivery results
+      - { key: LINK_SECRET, generateValue: true } # changing it breaks every link already sent
+      - { key: GEOCODING_API_KEY, sync: false } # optional: place names in alerts
+      - { key: CONSENT_REQUIRED, value: "false" }
 
   - type: pserv
     name: nightshift-internal
@@ -43,6 +56,8 @@ services:
       - { key: DATABASE_URL, sync: false }
       - { key: JWT_SECRET, sync: false } # required by the settings check; any real value
       - { key: INTERNAL_API_TOKENS, sync: false } # same tokens as nightshift-api and the voice service
+      - { key: GEOCODING_API_KEY, sync: false } # same as nightshift-api
+      - { key: CONSENT_REQUIRED, value: "false" } # same as nightshift-api
 
   - type: keyvalue # Redis for the outbox relay: voice:sos, voice:checkins
     name: nightshift-redis

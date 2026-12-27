@@ -36,6 +36,8 @@ export function DraftJourneyCard({
   };
 
   const changed = useChangedFields(j);
+  const contact = contacts.find((c) => c.id === (j.escalation_contact_id ?? applied.escalation_contact_id));
+  const cantAlert = contact && !contact.eligible;
 
   const rows: [string, keyof typeof j, unknown][] = [
     ["From", "origin_label", j.origin_label],
@@ -82,12 +84,12 @@ export function DraftJourneyCard({
         </p>
       )}
       <div className="mt-5 space-y-2">
-        <ErrorText error={error} />
+        <ErrorText error={cantAlert ? `${contact.name} can't be alerted yet. Choose another contact, or invite ${contact.name} in Contacts.` : error} />
         <Button
           size="lg"
           variant={pulse ? "confirm" : "primary"}
           onClick={onStart}
-          disabled={busy || draft.missing_fields.length > 0}
+          disabled={busy || cantAlert || draft.missing_fields.length > 0}
           className={`w-full ${pulse ? "animate-ring-pulse shadow-glow-confirmed" : ""}`}
         >
           Start journey

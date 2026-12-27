@@ -51,6 +51,10 @@ class ProfileUpdate(BaseModel):
     escalation_preference: EscalationPreference | None = None
 
 
+class CodeIn(BaseModel):
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
 class Defaults(ORM):
     checkin_interval_min: int = Field(ge=5, le=120)
     checkin_count: int = Field(ge=1, le=12)

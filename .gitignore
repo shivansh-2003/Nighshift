@@ -6,3 +6,6 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+voice-service/**/logs/
+# Texts are logged here without Twilio, with their links and codes.
+web-service/api.log

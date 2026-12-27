@@ -17,6 +17,14 @@ export function dateTime(iso: string | null | undefined, tz: string): string {
   });
 }
 
+/** How long ago, for anything whose age matters. */
+export function ago(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) return "just now";
+  if (minutes < 120) return `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
+  return `${Math.floor(minutes / 60)} hours ago`;
+}
+
 /** For <input type="datetime-local">, which has no timezone: the browser's local time. */
 export function toLocalInput(iso: string | null | undefined): string {
   if (!iso) return "";

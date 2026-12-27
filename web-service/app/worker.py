@@ -13,7 +13,7 @@ from sqlalchemy import text
 from app.core import metrics
 from app.core.auth import purge_rate_limits
 from app.core.db import SessionLocal
-from app.domain import changes, checkins, idempotency, journeys, ops, retention
+from app.domain import changes, checkins, consent, idempotency, journeys, ops, retention
 
 log = logging.getLogger(__name__)
 TICK_SEC = 30
@@ -32,6 +32,7 @@ async def tick() -> None:
         await journeys.start_due_journeys(db)
         await journeys.expire_drafts(db)
         await changes.expire_proposals(db)
+        await consent.expire(db)
         await checkins.release_expired_leases(db)
         await checkins.fail_stuck(db)
         await checkins.emit_due(db)

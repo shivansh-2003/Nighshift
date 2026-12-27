@@ -32,6 +32,8 @@ def setup() -> None:
     handler.setFormatter(JsonFormatter())
     root = logging.getLogger()
     root.handlers, root.level = [handler], logging.INFO
+    # It logs every address it calls, and ours hold API keys and locations.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 class RequestIdMiddleware:

@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from app.domain.nlu_types import JourneyChange, JourneyDraft
 from app.models import (
@@ -33,6 +33,7 @@ class Journey(ORM):
     retry_gap_min: int | None
     escalation_contact_id: uuid.UUID | None
     share_location: bool | None
+    last_location: dict | None  # lat, lng, accuracy_m, recorded_at, and maybe label
     travel_mode: str | None
     instructions: str | None
     created_via: Via
@@ -119,6 +120,17 @@ class ChangeResult(BaseModel):
 
 class CancelRequest(Versioned):
     reason: str | None = Field(None, max_length=500)
+
+
+class Position(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    accuracy_m: float = Field(ge=0, le=100_000)
+    captured_at: AwareDatetime
+
+
+class LocationSaved(BaseModel):
+    saved: bool
 
 
 class SosRequest(BaseModel):

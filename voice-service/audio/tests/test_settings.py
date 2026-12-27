@@ -1,6 +1,6 @@
 import pytest
 
-from audio_settings import AudioSettings
+from audio.settings.audio import AudioSettings
 
 
 def test_defaults_match_bot_py():
@@ -31,8 +31,13 @@ def test_hesitant_profile():
 
 def test_overrides_and_user_fields():
     s = AudioSettings.for_call(
-        {"call_type": "checkin", "user_first_name": "Asha", "safe_word": "Pineapple",
-         "keyterms": ["Koramangala"], "audio": {"silence_prompt_after_s": 10, "backchannels": ["mhm"]}},
+        {
+            "call_type": "checkin",
+            "user_first_name": "Asha",
+            "safe_word": "Pineapple",
+            "keyterms": ["Koramangala"],
+            "audio": {"silence_prompt_after_s": 10, "backchannels": ["mhm"]},
+        },
         call_id="c1",
     )
     assert s.silence_prompt_after_s == 10 and s.backchannels == frozenset({"mhm"})
@@ -49,3 +54,17 @@ def test_rejects_typos_and_bad_values():
         AudioSettings.for_call({"call_type": "party"})
     with pytest.raises(ValueError):
         AudioSettings(min_turn_silence_ms=-1)
+
+
+def test_contact_alert_has_no_emergency_words():
+    s = AudioSettings.for_call({"call_purpose": "contact_alert", "safe_word": "pineapple"})
+    assert s.all_emergency_phrases == ()
+
+
+def test_contact_alert_does_not_take_a_person_for_voicemail():
+    from audio.logic.emergency import find_phrase
+
+    phrases = AudioSettings.for_call({"call_purpose": "contact_alert"}).voicemail_phrases
+    for person in ("she's not available right now", "priya can't come to the phone", "her phone is switched off"):
+        assert find_phrase(person, phrases) is None
+    assert find_phrase("you've reached priya leave a message after the tone", phrases)

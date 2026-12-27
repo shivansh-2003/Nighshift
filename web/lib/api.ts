@@ -13,6 +13,9 @@ export type JourneyDraft = S["JourneyDraft"];
 export type JourneyChange = S["JourneyChange"];
 export type ChangeResult = S["ChangeResult"];
 export type Page = S["Page"];
+export type Message = S["Message"];
+export type Invite = S["Invite"];
+export type AlertPage = S["AlertPage"];
 export type VoiceSession = S["VoiceSession"];
 
 /** An RFC 9457 problem from the API. Extra members (missing_fields, journey, …) are kept. */

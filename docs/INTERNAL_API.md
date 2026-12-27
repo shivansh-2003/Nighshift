@@ -138,8 +138,12 @@ cd web-service && uv run python scripts/fake_calling_service.py --token dev-toke
   "last_confirmed_checkin_at": "2026-12-12T09:41:29Z",
   "escalation_contact": {
     "id": "4262844d-…", "name": "Priya Sharma", "phone_e164": "+919876543210",
-    "relationship": "sister", "consent_status": null
+    "relationship": "sister", "consent_status": "accepted", "permissions": { "calls": true }
   },
+  "escalation_preference": "sms_then_call",
+  "alert": { "sms_status": "delivered", "sms_sent_at": "2026-12-12T10:20:03Z" },
+  "share_location": true,
+  "last_location": { "label": "MG Road", "recorded_at": "2026-12-12T10:14:00Z" },
   "retry_policy": { "retry_attempts": 2, "retry_gap_min": 3 },
   "travel_mode": null,
   "checkins": [
@@ -154,7 +158,13 @@ cd web-service && uv run python scripts/fake_calling_service.py --token dev-toke
 
 Phone numbers are here because the caller must dial them. Don't forward them to an LLM or a tracing backend.
 
-`consent_status` is `null` today. Treat `null` and `accepted` as usable, and don't escalate to a contact whose consent is anything else.
+Treat a `consent_status` of `null` or `accepted` as usable, and don't escalate to a contact whose consent is anything else. With `CONSENT_REQUIRED` on, a contact who was never invited is `not_invited` instead of `null`.
+
+- `permissions.calls` false: this contact gets texts only. Don't call them.
+- `escalation_preference` is the traveller's choice: `sms_then_call` or `sms_only` (text them, never call).
+- `alert` is the text **this service** sent (or is sending) to the contact for the open alert; `null` if there is none. `sms_status` is `queued`, `sending`, `sent`, `delivered`, `failed` or `cancelled`.
+- `origin_label`, `destination_label` and `expected_arrival_at` are `null`, and `recent_events` holds only requests for help, when the contact may not see the journey.
+- `last_location` is only present during an open alert that shares it. `label` can be `null`. It is where the traveller **was** at `recorded_at`: always say how old it is.
 
 ### `POST /journeys/{id}/changes`
 
@@ -211,7 +221,7 @@ The traveller said yes on the call. No body. Returns the journey detail (same sh
 { "reason": "missed_checkins", "detail": { "missed_checkin_ids": ["…"] } }
 ```
 
-`reason` is `missed_checkins` or `sos`. A repeat with the same reason is `200` with the journey and writes nothing; a different reason on an escalated journey is `409`. The journey becomes `escalated` and the dashboard shows it within about a second. Returns `{journey, next_checkin_at, escalation_contact, checkins, events, proposal}`. An escalated journey can still be completed or cancelled by the traveller.
+`reason` is `missed_checkins` or `sos`. A repeat with the same reason is `200` with the journey and writes nothing; a different reason on an escalated journey is `409`. This also queues the alert text to the contact, once per alert. The journey becomes `escalated` and the dashboard shows it within about a second. Returns `{journey, next_checkin_at, escalation_contact, checkins, events, proposal}`. An escalated journey can still be completed or cancelled by the traveller.
 
 ### `POST /journeys/{id}/events` → `201`
 

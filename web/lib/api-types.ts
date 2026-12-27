@@ -107,6 +107,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/phone/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Phone Code */
+        post: operations["send_phone_code_api_v1_me_phone_code_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/phone/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify Phone */
+        post: operations["verify_phone_api_v1_me_phone_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/journey-defaults": {
         parameters: {
             query?: never;
@@ -159,6 +193,57 @@ export interface paths {
         head?: never;
         /** Update Contact */
         patch: operations["update_contact_api_v1_contacts__contact_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/contacts/{contact_id}/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Invite */
+        post: operations["invite_api_v1_contacts__contact_id__invite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contacts/{contact_id}/remind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remind */
+        post: operations["remind_api_v1_contacts__contact_id__remind_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contacts/{contact_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Messages */
+        get: operations["messages_api_v1_contacts__contact_id__messages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/journeys": {
@@ -408,6 +493,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/journeys/{journey_id}/location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Location
+         * @description `saved: false` means ignored: sharing is off, the journey isn't under way, or a newer one is saved.
+         */
+        put: operations["save_location_api_v1_journeys__journey_id__location_put"];
+        post?: never;
+        /** Stop Sharing Location */
+        delete: operations["stop_sharing_location_api_v1_journeys__journey_id__location_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/voice/sessions": {
         parameters: {
             query?: never;
@@ -419,6 +525,128 @@ export interface paths {
         put?: never;
         /** Create Voice Session */
         post: operations["create_voice_session_api_v1_voice_sessions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invites/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * View Invite
+         * @description Changes nothing: opening a link is never a yes.
+         */
+        post: operations["view_invite_api_v1_invites_view_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invites/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Code */
+        post: operations["send_code_api_v1_invites_code_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invites/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept */
+        post: operations["accept_api_v1_invites_accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invites/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline */
+        post: operations["decline_api_v1_invites_decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invites/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw */
+        post: operations["withdraw_api_v1_invites_withdraw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** View Alert */
+        post: operations["view_alert_api_v1_alerts_view_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/twilio/sms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sms Status */
+        post: operations["sms_status_api_v1_webhooks_twilio_sms_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -667,11 +895,51 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcceptInvite */
+        AcceptInvite: {
+            /** Token */
+            token: string;
+            /** Code */
+            code: string;
+            permissions: components["schemas"]["Permissions"];
+        };
         /**
          * Actor
          * @enum {string}
          */
         Actor: "traveller_web" | "traveller_voice_web" | "traveller_voice_call" | "system" | "calling_service";
+        /**
+         * AlertPage
+         * @description Everything is null once the alert has ended. A null while it lasts wasn't shared or isn't known.
+         */
+        AlertPage: {
+            /** Ended */
+            ended: boolean;
+            /** Traveller Name */
+            traveller_name: string;
+            /** Traveller Phone */
+            traveller_phone?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+            /** Kind */
+            kind?: ("missed_checkins" | "help") | null;
+            /** Opened At */
+            opened_at?: string | null;
+            /** Origin */
+            origin?: string | null;
+            /** Destination */
+            destination?: string | null;
+            /** Expected Arrival At */
+            expected_arrival_at?: string | null;
+            /** Last Confirmed At */
+            last_confirmed_at?: string | null;
+            /**
+             * Location Shared
+             * @default false
+             */
+            location_shared: boolean;
+            location?: components["schemas"]["SeenAt"] | null;
+        };
         /** CancelRequest */
         CancelRequest: {
             /** Base Version */
@@ -735,6 +1003,11 @@ export interface components {
              */
             lease_sec: number;
         };
+        /** CodeIn */
+        CodeIn: {
+            /** Code */
+            code: string;
+        };
         /**
          * ConsentStatus
          * @enum {string}
@@ -760,8 +1033,24 @@ export interface components {
             /** Priority */
             priority: number;
             consent_status: components["schemas"]["ConsentStatus"] | null;
+            /** Consent Updated At */
+            consent_updated_at: string | null;
+            /** Traveller Permissions */
+            traveller_permissions: {
+                [key: string]: boolean;
+            };
+            /** Contact Permissions */
+            contact_permissions: {
+                [key: string]: boolean;
+            };
+            invitation?: components["schemas"]["Invitation"] | null;
             /** Deleted At */
             deleted_at: string | null;
+            /**
+             * Eligible
+             * @description Can be alerted now. Only the server knows: it depends on CONSENT_REQUIRED.
+             */
+            readonly eligible: boolean;
         };
         /** ContactIn */
         ContactIn: {
@@ -795,6 +1084,17 @@ export interface components {
             preferred_language?: ("en" | "hi") | null;
             /** Priority */
             priority?: number | null;
+            traveller_permissions?: components["schemas"]["Permissions"] | null;
+        };
+        /** DeclineInvite */
+        DeclineInvite: {
+            /** Token */
+            token: string;
+            /**
+             * Unknown Person
+             * @default false
+             */
+            unknown_person: boolean;
         };
         /** Defaults */
         Defaults: {
@@ -941,6 +1241,42 @@ export interface components {
             /** Call Sid */
             call_sid: string | null;
         };
+        /**
+         * Invitation
+         * @description The one still waiting for an answer.
+         */
+        Invitation: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Reminded At */
+            reminded_at: string | null;
+        };
+        /** Invite */
+        Invite: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "accepted" | "declined" | "expired" | "ended";
+            /** Traveller Name */
+            traveller_name: string;
+            /** Traveller Phone Last4 */
+            traveller_phone_last4: string | null;
+            /** Contact Name */
+            contact_name: string;
+            /** Terms Version */
+            terms_version: number;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            offered: components["schemas"]["Permissions"];
+            agreed: components["schemas"]["Permissions"] | null;
+        };
         /** Journey */
         Journey: {
             /**
@@ -973,6 +1309,10 @@ export interface components {
             escalation_contact_id: string | null;
             /** Share Location */
             share_location: boolean | null;
+            /** Last Location */
+            last_location: {
+                [key: string]: unknown;
+            } | null;
             /** Travel Mode */
             travel_mode: string | null;
             /** Instructions */
@@ -1082,6 +1422,10 @@ export interface components {
             escalation_contact_id: string | null;
             /** Share Location */
             share_location: boolean | null;
+            /** Last Location */
+            last_location: {
+                [key: string]: unknown;
+            } | null;
             /** Travel Mode */
             travel_mode: string | null;
             /** Instructions */
@@ -1103,11 +1447,39 @@ export interface components {
             /** Next Checkin At */
             next_checkin_at?: string | null;
         };
+        /** Link */
+        Link: {
+            /** Token */
+            token: string;
+        };
+        /** LocationSaved */
+        LocationSaved: {
+            /** Saved */
+            saved: boolean;
+        };
         /**
          * LocationSharing
          * @enum {string}
          */
         LocationSharing: "off" | "during_active_journey";
+        /**
+         * Message
+         * @description A text we sent to a contact. The words aren't kept.
+         */
+        Message: {
+            /** Kind */
+            kind: string;
+            status: components["schemas"]["SmsStatus"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Sent At */
+            sent_at: string | null;
+            /** Error Code */
+            error_code: string | null;
+        };
         /** OutboxItem */
         OutboxItem: {
             /** Id */
@@ -1147,6 +1519,29 @@ export interface components {
             items: components["schemas"]["JourneySummary"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** Permissions */
+        Permissions: {
+            /** Calls */
+            calls: boolean;
+            /** Journey */
+            journey: boolean;
+            /** Location */
+            location: boolean;
+        };
+        /** Position */
+        Position: {
+            /** Lat */
+            lat: number;
+            /** Lng */
+            lng: number;
+            /** Accuracy M */
+            accuracy_m: number;
+            /**
+             * Captured At
+             * Format: date-time
+             */
+            captured_at: string;
         };
         /** Profile */
         Profile: {
@@ -1213,6 +1608,24 @@ export interface components {
          * @enum {string}
          */
         Provenance: "user_confirmed" | "system_generated" | "user_reported" | "estimated_or_unavailable";
+        /** SeenAt */
+        SeenAt: {
+            /** Lat */
+            lat: number;
+            /** Lng */
+            lng: number;
+            /** Accuracy M */
+            accuracy_m: number;
+            /** Label */
+            label?: string | null;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Age Sec */
+            age_sec: number;
+        };
         /** SignIn */
         SignIn: {
             /**
@@ -1237,6 +1650,11 @@ export interface components {
             /** Timezone */
             timezone?: string | null;
         };
+        /**
+         * SmsStatus
+         * @enum {string}
+         */
+        SmsStatus: "queued" | "sending" | "sent" | "delivered" | "failed" | "cancelled";
         /** SosRequest */
         SosRequest: {
             /** Note */
@@ -1492,6 +1910,57 @@ export interface operations {
             };
         };
     };
+    send_phone_code_api_v1_me_phone_code_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    verify_phone_api_v1_me_phone_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_defaults_api_v1_me_journey_defaults_get: {
         parameters: {
             query?: never;
@@ -1651,6 +2120,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Contact"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    invite_api_v1_contacts__contact_id__invite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Contact"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remind_api_v1_contacts__contact_id__remind_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Contact"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    messages_api_v1_contacts__contact_id__messages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"][];
                 };
             };
             /** @description Validation Error */
@@ -2153,6 +2715,70 @@ export interface operations {
             };
         };
     };
+    save_location_api_v1_journeys__journey_id__location_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                journey_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Position"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocationSaved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_sharing_location_api_v1_journeys__journey_id__location_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                journey_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_voice_session_api_v1_voice_sessions_post: {
         parameters: {
             query?: never;
@@ -2174,6 +2800,233 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["VoiceSession"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    view_invite_api_v1_invites_view_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Link"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invite"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_code_api_v1_invites_code_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Link"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_api_v1_invites_accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptInvite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invite"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_api_v1_invites_decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeclineInvite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invite"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_api_v1_invites_withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Link"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invite"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    view_alert_api_v1_alerts_view_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Link"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sms_status_api_v1_webhooks_twilio_sms_post: {
+        parameters: {
+            query: {
+                id: string;
+            };
+            header?: {
+                "x-twilio-signature"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

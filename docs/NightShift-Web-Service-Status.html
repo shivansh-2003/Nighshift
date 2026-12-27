@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NightShift web service: built and left to build</title>
+<style>
+/* Tokens from the app's design system: docs/design.md section 5 and web/app/globals.css */
+:root{color-scheme:dark;--bg:#1a0f1f;--surface:#22152a;--card:#2c1b32;--line:#3e2a45;--edge:#8f7aa8;--text:#fbf6fc;--muted:#cbbcd3;--subtle:#a795bf;--accent:#ff8fa3;--on-accent:#2a0f18;--focus:#f4d58d;
+--done:#7fd6a8;--test:#8fb8ff;--part:#ffb86b;--none:#ff6b70;--sky:linear-gradient(180deg,#120a16 0,#1a0f1f 55%,#2c1b32 100%)}
+[data-theme=daybreak]{color-scheme:light;--bg:#fbf7f2;--surface:#fff;--card:#f3ecf0;--line:#e4d9e2;--edge:#8a7590;--text:#2a1630;--muted:#5e4a66;--subtle:#5e4a66;--accent:#b8325a;--on-accent:#fff;--focus:#b8325a;
+--done:#1c704c;--test:#2a5db0;--part:#8f5000;--none:#b02530;--sky:linear-gradient(180deg,#fbf7f2,#f3ecf0)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--sky) fixed,var(--bg);color:var(--text);font:16px/1.55 "Inter Tight",Inter,ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1200px;margin:0 auto;padding:24px 18px 64px}
+h1,h2{font-family:Fraunces,ui-serif,Georgia,serif;font-weight:600;line-height:1.15}
+h1{font-size:clamp(30px,4.4vw,50px);margin:18px 0 10px;max-width:18ch}
+h2{font-size:23px;margin:40px 0 6px}
+h3{font-size:14px;margin:26px 0 8px;color:var(--focus);font-weight:700}
+[data-theme=daybreak] h3{color:#8a6512}
+p{margin:6px 0}.muted{color:var(--muted)}.lead{max-width:62ch}
+button{font:inherit;color:inherit;cursor:pointer;min-height:44px}
+button:focus-visible,h2:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.brand{font-family:Fraunces,ui-serif,Georgia,serif;font-size:20px}.brand::before{content:"";display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--accent);margin-right:9px;box-shadow:0 0 14px var(--accent)}
+.ghost{background:none;border:1px solid var(--edge);border-radius:999px;padding:0 16px}
+.bar{display:flex;gap:3px;height:12px;margin:22px 0 4px;border-radius:999px;overflow:hidden}.bar span{background:var(--c)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 26px}
+.chip{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--edge);border-radius:999px;padding:0 16px}
+.chip::before{content:var(--i,"");color:var(--c);font-weight:700}
+.chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}.chip[aria-pressed=true]::before{color:inherit}
+.done{--c:var(--done);--i:"\2713"}.test{--c:var(--test);--i:"\25D4"}.part{--c:var(--part);--i:"\25D0"}.none{--c:var(--none);--i:"\25CB"}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:22px;align-items:start}
+.group h2{font-size:19px;margin:0 0 2px}.group p{font-size:14px;margin:0 0 10px;color:var(--subtle)}.group{margin-bottom:26px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;align-items:flex-start;gap:7px;box-shadow:inset 0 1px 0 rgb(255 255 255/.04);transition:border-color .2s,transform .2s cubic-bezier(.22,1,.36,1)}
+.card:hover{border-color:var(--edge);transform:translateY(-2px)}
+.card[aria-expanded=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 8px 32px -10px var(--accent)}
+.card b{font-size:16px;line-height:1.3}.card .s{color:var(--muted);font-size:14px}
+.badge{display:inline-flex;gap:6px;font-size:13px;font-weight:600;color:var(--c)}.badge::before{content:var(--i)}
+#detail{position:sticky;top:14px;max-height:calc(100vh - 28px);overflow:auto;background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--c);border-radius:20px;padding:22px}
+#detail h2{margin:8px 0 6px;font-size:28px}
+#detail ul,#detail ol{margin:0;padding:0;list-style:none}
+#detail li{position:relative;padding:9px 0 9px 36px;border-top:1px solid var(--line);overflow-wrap:break-word}
+#detail li:first-child{border-top:0}
+#detail li::before{position:absolute;left:4px;font-weight:700}
+.built li::before{content:"\2713";color:var(--done)}
+.todo{counter-reset:s}.todo li{counter-increment:s}.todo li::before{content:counter(s);color:var(--accent)}
+.ok li::before{content:"\25C7";color:var(--subtle)}
+.pager{display:flex;justify-content:space-between;gap:10px;margin-top:22px}
+code{font:13px "JetBrains Mono",ui-monospace,Menlo,monospace;background:var(--card);border-radius:5px;padding:1px 5px;overflow-wrap:anywhere}
+.order{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:0;list-style:none}
+.order li{display:flex}.order button{width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.order button span{display:block;font-family:Fraunces,ui-serif,Georgia,serif;font-size:24px;color:var(--accent)}
+@media (max-width:880px){.layout{display:block}#detail{position:static;max-height:none;grid-column:1/-1;padding:18px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}.card:hover{transform:none}}
+@media print{.filters,.pager,.ghost{display:none}#detail{position:static;max-height:none}}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><span class="brand">NightShift</span><button type="button" class="ghost" id="theme">Daybreak theme</button></div>
+<h1>The journey side is built. The contact side is mostly not.</h1>
+<p class="lead muted">Your web service compared with your Product Ideation document, checked against the code on 27 December 2026. Open a component to see what exists and what to build.</p>
+<div class="bar" id="bar" role="img"></div>
+<div class="filters" id="filters" role="group" aria-label="Filter by status"></div>
+<div class="layout">
+  <div id="map"></div>
+  <section id="detail" aria-labelledby="title"></section>
+</div>
+<h2>Suggested build order</h2>
+<p class="muted">Safety first, then the experiences your document calls defining. One-sentence journey control is already built.</p>
+<ol class="order" id="order"></ol>
+<h2>How this was checked</h2>
+<p class="muted lead">The code was read and compared with your document. The web service's 98 tests passed, and it ran together with the voice service using a pretend phone line and pretend call results. No real phone has been called. The browser tests and voice creation with a microphone were not run. "To build" items are a proposed design, so check them before building.</p>
+</main>
+<script>
+const STATUS = {done:"Built", test:"Built, needs real phones", part:"Partly built", none:"Not started"};
+// Text inside backticks is shown as code. "doc" is the section of the ideation document.
+const C = [
+{id:"fixes", name:"Safety fixes", status:"part", doc:"13", sum:"Three things that can mislead a traveller today.",
+ built:["Phone number field in Settings.","The \"If I miss check-ins\" and \"Location sharing\" settings are saved."],
+ todo:["**Require the traveller's phone number.** `confirm_journey` in `app/domain/journeys.py` accepts a journey without one. Nobody is rung, and the contact is then told the traveller didn't answer. Reject the start, and ask for the number on the journey screen.","**Honour \"Text my contact only\".** Send `escalation_preference` in `call_context` (`app/domain/checkins.py`), then skip the contact call in `voice-service/dialer/escalate.py`.","**Be honest about location.** Until it is collected, hide the setting or say \"not available yet\"."],
+ ok:["Starting a journey with no phone number shows a clear message.","A \"text only\" traveller's contact gets a text and no call."]},
+{id:"profile", name:"Safety profile", status:"done", doc:"4.1", sum:"Accounts, contacts and default preferences.",
+ built:["Sign up, sign in, sessions and rate limiting.","Add, edit and delete emergency contacts, reusable across journeys.","Journey defaults: interval, call count, retries, contact and location choice."],
+ todo:["Verify the traveller's phone number with a code. `phone_verified_at` exists but nothing sets it.","Honour \"Notify me by\". It is saved, and the voice service does not read it."],
+ ok:["An unverified number is visibly marked, and verification survives until the number changes."]},
+{id:"journey", name:"Journey manager", status:"done", doc:"4.2, 6, 7", sum:"Create, schedule, finish and review journeys.",
+ built:["Create by form, or by voice in the browser (English and Hindi), then tap Start journey.","Call count, interval and retries are set per journey. Retries are separate from scheduled calls.","Scheduled start, complete, cancel, live dashboard and history."],
+ todo:["Send a time limit for a missed check-in. The voice service reads `time_limit_min`, and the web app never sends it.","The map belongs to Location and map."],
+ ok:["A time limit set on a journey alerts the contact when it passes."]},
+{id:"replan", name:"One-sentence journey control", status:"done", doc:"8", sum:"Hero feature 1: change a live journey in a sentence.",
+ built:["Extend arrival, change destination, change contact, pause or re-space check-ins, record a route or cab change, finish or cancel.","ETA and route notes apply at once. Contact, destination and pause changes wait for a tap. The last change can be undone."],
+ todo:["It works in the browser only. The check-in phone call is deliberately a fixed \"Are you okay?\" call.","Decide whether a phone version is needed later. If so, it uses `POST /internal/v1/journeys/{id}/changes`, which already exists."],
+ ok:["Your demo sentence (different road, 20 more minutes, call my sister) updates the journey after one confirmation."]},
+{id:"checkin", name:"Outbound check-in calls", status:"test", doc:"4.3, 12", sum:"Scheduled calls and their outcomes.",
+ built:["The web app schedules check-ins and announces due ones. The voice service claims and places them.","Safe, help, no answer, unreachable, failed and uncertain stay separate outcomes.","An end-to-end run with a pretend phone line worked."],
+ todo:["Test with real phones after the Twilio upgrade.","The call says a fixed question, not the free conversation in your document. That was your choice for the first version.","Deploy the voice service. `render.yaml` does not include it."],
+ ok:["A real phone rings on schedule and the answer shows on the dashboard."]},
+{id:"escalate", name:"Escalation and SOS", status:"test", doc:"4.4, 13", sum:"Retries, then text and call the contact.",
+ built:["Three tries, then a text and a call to the contact with a voice assistant that answers questions.","SOS from a button or by voice goes straight to the contact, in about a second in the test run.","Messages never claim that police or responders are coming."],
+ todo:["Real phone test, including voicemail and no answer from the contact.","Only one contact is alerted. Add an ordered fallback to the next accepted contact."],
+ ok:["If the first contact can't be reached, the next accepted contact is tried."]},
+{id:"consent", name:"Consent and verification", status:"none", doc:"4.6, 5", sum:"Contacts must accept before they are alerted.",
+ built:["The database has `consent_status` with all six statuses.","An empty status is treated as usable, so every saved contact can be alerted today."],
+ todo:["Invitation table with a hashed, time-limited token.","Public page to read the terms, then accept or decline.","Withdraw and re-invite. Unanswered invitations expire.","Change `is_escalation_eligible` in `app/domain/contacts.py` to accepted only, and do the same in `voice-service/dialer/escalate.py`.","Show each contact's status. Decide what happens to existing contacts.","Separate permissions: alerts, journey details, location, assistant, requests.","Sending the invite by text needs Twilio. A copy-the-link button covers testing. Confirming the right phone owner needs a code sent by text."],
+ ok:["A pending or declined contact gets nothing.","Starting a journey with only pending contacts explains why and offers to invite."]},
+{id:"incident", name:"Incident timeline", status:"part", doc:"9.2", sum:"What happened, in order, for the traveller and contact.",
+ built:["Every change and call is logged with who or what reported it.","The traveller sees the timeline in the app."],
+ todo:["A private, expiring link in the alert that opens a page for that one incident.","Show last safe check-in, expected arrival, reported changes and the timeline, only what the contact is permitted to see.","Stop access when the incident closes."],
+ ok:["The contact can answer \"When did she last check in?\" from the page without calling anyone."]},
+{id:"assistant", name:"Trusted-contact assistant", status:"part", doc:"4.5, 9.1, 9.3, 9.4", sum:"Hero feature 2: the contact asks and requests.",
+ built:["On the alert call NightShift makes, the contact can ask about the incident."],
+ todo:["An incoming phone number that recognises an accepted contact and confirms who they are before sharing anything.","Let the contact ask for another check-in call, from the incident page first and by phone later. Limit how often.","Allow \"call me again\" and \"tell another contact\", subject to permission.","Needs consent first, plus voice service work and real Twilio."],
+ ok:["An accepted contact can call in and hear the last safe time.","An unknown caller learns nothing."]},
+{id:"location", name:"Location and map", status:"none", doc:"11", sum:"Last known position during an active journey.",
+ built:["An on/off sharing setting, per user and per journey. No position is collected, stored or sent.","The alert assistant can already speak a place name if `last_location` is supplied."],
+ todo:["Ask for browser permission and send the position while the journey page is open.","Store the last position and its time, with a retention limit.","Turn it into a place name and send `last_location` in `call_context`.","Show a map with the destination. Stop sharing when the journey ends.","A web page can't track with the screen off. That needs a mobile app."],
+ ok:["Alerts give the place and how old it is, or say it is unavailable."]},
+{id:"handover", name:"Human handover", status:"none", doc:"9.5", sum:"What happens when the assistant is not enough.",
+ built:["The app and calls point to emergency numbers and never claim help was sent."],
+ todo:["Offer the next accepted contact or the local emergency number.","Connect a call only when it can really be connected, and record the result.","Never say a person or service is on the way unless that is confirmed."],
+ ok:["Each handover is in the timeline with what actually happened."]},
+{id:"launch", name:"Deploy and hackathon", status:"none", doc:"16, 17", sum:"What judges need to try it.",
+ built:["A `render.yaml` for the web service (not deployed as part of this check).","CI runs the tests."],
+ todo:["Deploy the web app and the voice service.","Add an open-source licence. The repository has none.","Upgrade Twilio and get a number judges can use.","One command to run everything locally with a pretend phone.","Record a demo under three minutes."],
+ ok:["A judge can create a journey and receive a call."]}
+];
+const ORDER = [["fixes","Safety fixes"],["consent","Consent"],["incident","Contact's incident page"],["location","Location"],["assistant","Contact calls NightShift"],["handover","Handover"],["launch","Deploy and demo"]];
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+// **bold** and `code` only
+const rich = text => text.split(/(`[^`]+`|\*\*[^*]+\*\*)/).filter(Boolean).map(p =>
+  p[0] === "`" ? el("code", {textContent:p.slice(1,-1)}) : p.startsWith("**") ? el("strong", {textContent:p.slice(2,-2)}) : p);
+const list = (tag, items) => el(tag, {}, ...items.map(i => el("li", {}, ...rich(i))));
+const GROUPS = [
+  ["Traveller's side", "Setting up a journey and changing it.", ["profile","journey","replan"]],
+  ["Calls and escalation", "What happens while the traveller is on the way.", ["fixes","checkin","escalate","location"]],
+  ["Trusted contact's side", "What the person being alerted can see and do.", ["consent","incident","assistant","handover"]],
+  ["Launch", "What the hackathon needs.", ["launch"]]
+];
+const narrow = matchMedia("(max-width:880px)");
+let filter = "all", current = "fixes";
+const shown = () => GROUPS.flatMap(g => g[2]).map(id => C.find(c => c.id === id)).filter(c => filter === "all" || c.status === filter);
+const counts = Object.keys(STATUS).map(k => [k, C.filter(c => c.status === k).length]);
+$("bar").append(...counts.map(([k, n]) => { const x = el("span", {className:k}); x.style.flex = n; return x; }));
+$("bar").setAttribute("aria-label", counts.map(([k, n]) => `${n} ${STATUS[k]}`).join(", ") + ", of " + C.length + " components");
+$("filters").append(...["all", ...Object.keys(STATUS)].map(k => {
+  const n = k === "all" ? C.length : C.filter(c => c.status === k).length;
+  const b = el("button", {type:"button", className:"chip " + (k === "all" ? "" : k), textContent:`${k === "all" ? "All" : STATUS[k]} (${n})`});
+  b.dataset.k = k;
+  b.onclick = () => { filter = k; if (!shown().some(c => c.id === current)) current = shown()[0].id; render(); };
+  return b;
+}));
+
+function render() {
+  const detail = $("detail"), layout = document.querySelector(".layout");
+  layout.append(detail);
+  for (const b of $("filters").children) b.setAttribute("aria-pressed", b.dataset.k === filter);
+  const visible = shown();
+  $("map").replaceChildren(...GROUPS.map(([name, about, ids]) => {
+    const cards = visible.filter(c => ids.includes(c.id)).map(c => {
+      const b = el("button", {type:"button", id:"card-" + c.id, className:"card " + c.status},
+        el("b", {textContent:c.name}), el("span", {className:"badge", textContent:STATUS[c.status]}), el("span", {className:"s", textContent:c.sum}));
+      b.setAttribute("aria-expanded", c.id === current);
+      b.setAttribute("aria-controls", "detail");
+      b.onclick = () => open(c.id, narrow.matches);
+      return b;
+    });
+    return cards.length ? el("div", {className:"group"}, el("h2", {textContent:name}), el("p", {textContent:about}), el("div", {className:"grid"}, ...cards)) : "";
+  }));
+  const c = C.find(x => x.id === current), at = visible.indexOf(c);
+  const step = (d, label) => { const b = el("button", {type:"button", className:"ghost", textContent:label});
+    b.disabled = !visible[at + d]; if (b.disabled) b.style.opacity = .4; b.onclick = () => open(visible[at + d].id, true); return b; };
+  const part = (title, cls, tag, items) => { const l = list(tag, items); l.className = cls; return [el("h3", {textContent:title}), l]; };
+  detail.className = c.status;
+  detail.replaceChildren(
+    el("span", {className:"badge", textContent:STATUS[c.status]}), el("h2", {id:"title", tabIndex:-1, textContent:c.name}),
+    el("p", {className:"muted", textContent:`${c.sum} Ideation document section ${c.doc}.`}),
+    ...part("What we have to build", "todo", "ol", c.todo),
+    ...part("Done when", "ok", "ul", c.ok),
+    ...part("Already built", "built", "ul", c.built),
+    el("div", {className:"pager"}, step(-1, "Previous"), step(1, "Next")));
+  detail.scrollTop = 0;
+  // On a phone the details open directly under the card that was tapped.
+  if (narrow.matches) $("card-" + current).after(detail);
+}
+function open(id, move) {
+  current = id; history.replaceState(null, "", "#" + id); render();
+  if (move) { $("title").focus({preventScroll:true}); $("detail").scrollIntoView({block:"nearest"}); if (narrow.matches) $("card-" + id).scrollIntoView(); }
+  else $("card-" + id).focus({preventScroll:true});
+}
+$("order").append(...ORDER.map(([id, label], i) => {
+  const b = el("button", {type:"button"}, el("span", {textContent:i + 1}), label);
+  b.onclick = () => { filter = "all"; open(id, true); };
+  return el("li", {}, b);
+}));
+$("theme").onclick = () => {
+  const day = document.documentElement.dataset.theme !== "daybreak";
+  document.documentElement.dataset.theme = day ? "daybreak" : "night";
+  $("theme").textContent = day ? "Night theme" : "Daybreak theme";
+};
+narrow.onchange = render;
+if (C.some(c => c.id === location.hash.slice(1))) current = location.hash.slice(1);
+render();
+</script>
+</body>
+</html>

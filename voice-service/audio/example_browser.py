@@ -7,12 +7,15 @@ Run:    python example_browser.py      then open http://localhost:7860/client
 Pretend to be a different kind of call:
         CALL_PURPOSE=sos SPEECH_PROFILE=hesitant SAFE_WORD=pineapple python example_browser.py
 
+Use a dummy journey (dummy/scenarios.json: checkin, hesitant, sos):
+        SCENARIO=sos python example_browser.py
+
 Things to try: talk over the bot and say "uh-huh" (ignored) vs "wait" (cuts it off);
 say "help" mid-sentence (emergency flag at once); stay quiet (prompts, then give-up);
 say "you've reached my voicemail, leave a message" first thing (voicemail hangs up).
 Logs go to logs/call_<date>_<time>.log.
 
-The LLM here is a tiny stand-in for the agent layer, so the example runs on its own.
+The LLM here is a tiny stand-in, to try the audio layer alone. For audio and agent together: ../bot.py
 """
 
 import os
@@ -29,9 +32,10 @@ from pipecat.runner.utils import create_transport
 from pipecat.services.openai.responses.llm import OpenAIResponsesLLMService
 from pipecat.workers.runner import WorkerRunner
 
-sys.path.insert(0, str(Path(__file__).parent))
-from audio_processing import AudioHooks, AudioProcessing, session_log  # noqa: E402
-from audio_settings import AudioSettings  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from audio.pipeline import AudioHooks, AudioProcessing, session_log  # noqa: E402
+from audio.settings.audio import AudioSettings  # noqa: E402
+from dummy import SCENARIOS, audioContext  # noqa: E402
 
 load_dotenv()
 
@@ -43,6 +47,8 @@ Never claim police or a human has been dispatched."""
 
 def call_context_from_env() -> dict:
     """Stands in for GET /journeys/{id}/call-context from the context layer."""
+    if os.getenv("SCENARIO"):
+        return audioContext(SCENARIOS[os.environ["SCENARIO"]])
     return {
         "call_purpose": os.getenv("CALL_PURPOSE", "browser_test"),
         "speech_profile": os.getenv("SPEECH_PROFILE", "normal"),
@@ -51,6 +57,17 @@ def call_context_from_env() -> dict:
         "call_id": "browser-test",
         "audio": {"transport": "webrtc"},  # browser, whatever the purpose says
     }
+
+
+def stand_in_llm():
+    return OpenAIResponsesLLMService(
+        api_key=os.environ["OPENAI_API_KEY"],
+        settings=OpenAIResponsesLLMService.Settings(
+            model="gpt-6-luna",
+            system_instruction=INSTRUCTION,
+            reasoning=OpenAIResponsesLLMService.ReasoningConfig(effort="none"),
+        ),
+    )
 
 
 async def run_bot(transport, runner_args: RunnerArguments, settings: AudioSettings):
@@ -79,14 +96,7 @@ async def run_bot(transport, runner_args: RunnerArguments, settings: AudioSettin
             ),
         )
 
-        llm = OpenAIResponsesLLMService(
-            api_key=os.environ["OPENAI_API_KEY"],
-            settings=OpenAIResponsesLLMService.Settings(
-                model="gpt-6-luna",
-                system_instruction=INSTRUCTION,
-                reasoning=OpenAIResponsesLLMService.ReasoningConfig(effort="none"),
-            ),
-        )
+        llm = stand_in_llm()
         context = LLMContext()
         user_agg, assistant_agg = LLMContextAggregatorPair(context, user_params=audio.user_aggregator_params())
 
@@ -101,7 +111,9 @@ async def run_bot(transport, runner_args: RunnerArguments, settings: AudioSettin
                 assistant_agg,
             ]
         )
-        worker = PipelineWorker(pipeline, params=audio.pipeline_params(), observers=[audio.observer(transport.output())])
+        worker = PipelineWorker(
+            pipeline, params=audio.pipeline_params(), observers=[audio.observer(transport.output())]
+        )
         audio.attach(
             worker=worker,
             transport=transport,

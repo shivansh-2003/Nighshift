@@ -97,7 +97,7 @@ Owns sign-up, sign-in, sign-out, session refresh and the `me` endpoint, all firs
 - **Rate limits:** sign-in per IP and per email, sign-up per IP (`AUTH_RATE_LIMIT_PER_MIN`, default 10).
 - Emails are lower-cased on the way in (⚪ no `citext`).
 - Outside `local`, startup refuses the default `JWT_SECRET` and the dev internal tokens (`config.py` validator).
-- Phone is stored in E.164 now; SMS OTP comes later and must be SMS, since Twilio India doesn't allow voice OTP (spec §2.1).
+- Phone is stored in E.164 and verified with a code by SMS (`/me/phone/code`, `/me/phone/verify`). It must be SMS, since Twilio India doesn't allow voice OTP (spec §2.1).
 
 ```mermaid
 sequenceDiagram
@@ -147,7 +147,6 @@ Code: `app/auth.py` (`current_user`, `start_session`, token and CSRF helpers), `
 ### What's left
 1. **Refresh-token reuse detection (proposed):** if a revoked refresh token is presented again, revoke every session in that chain and force a sign-in. Today an old stolen token simply fails, but the thief's newer token keeps working.
 2. Move the rate limit to Postgres or Redis before running more than one instance.
-3. Phone verification by SMS OTP (later; needs Twilio Messaging).
 
 ---
 
@@ -217,7 +216,9 @@ stateDiagram-v2
 ```
 
 ### Interfaces
-Today: none beyond the `consent_status` and `consent_updated_at` columns and the gate. **All of the following is (proposed)** for iteration 4:
+> **Built in `web-service` on 27 Dec 2026,** following [`Emergency-Coordination-Technical-Design.md`](Emergency-Coordination-Technical-Design.md) §3 and §5, which replaces the proposal below. The main differences: the web app sends the texts itself, links are signed and never stored, tokens travel in the request body, and accepting needs a code sent to the contact's phone.
+
+The original proposal:
 
 | Piece | Proposal |
 |---|---|
@@ -230,10 +231,10 @@ Today: none beyond the `consent_status` and `consent_updated_at` columns and the
 | Rule on revoke mid-journey | Open journeys using that contact show a banner and block confirm of new ones; existing active journeys keep monitoring but escalation falls to the next eligible contact by `priority` (split Q9) |
 
 ### Status
-🔮 Hook only: column, enum and gate are ✅; the flow is not started (iteration 4 by design; `DECISIONS.md` lists the invitation as not built).
+✅ Backend, `/invite`, `/alert` and the contacts screen. `CONSENT_REQUIRED` is still off, so the gate accepts `NULL`; turn it on when no journey is open.
 
 ### What's left
-The whole flow above, plus "material changes need renewed consent" (`terms_version`) and verifying that the person accepting owns the phone number (ideation §5.4).
+"Material changes need renewed consent": `terms_version` is saved but nothing asks again yet (ideation §5.4).
 
 ---
 
@@ -694,11 +695,11 @@ Frontend: `app/(app)/dashboard`, `app/(app)/journeys`, `components/journey/LiveJ
 ## 12. SOS handling
 
 ### What it does
-Records a request for help from the app or the browser voice agent, and hands it to the voice service, which executes the escalation (split §4.8, §5.8). The web app never places a call or sends an SMS itself.
+Records a request for help from the app or the browser voice agent, and texts the contact, and hands it to the voice service, which places the call (split §4.8, §5.8). The web app never places a call itself.
 
 ### Key rules
 - `request_sos` writes a `help_requested` event (`provenance=user_reported`) and an `sos.requested` outbox row in one transaction. The relay sends it to `voice:sos`, which the voice service reads first.
-- **Honest copy only** (spec §9 rule 7). Until iteration 3 is live: "Your SOS has been recorded. Calling and messaging your contact arrives in a later version." The agent also tells the traveller to call 112 if in immediate danger and never says help is on the way.
+- **Honest copy only** (spec §9 rule 7). "We're alerting Priya. If you are in immediate danger, call 112", or that nobody can be alerted. The agent also tells the traveller to call 112 if in immediate danger and never says help is on the way.
 - SOS records; it does not set `escalated`. Only the voice service, through `/escalate`, does that (DECISIONS).
 - **(proposed)** SOS is accepted only on `scheduled`, `active` or `escalated` journeys. On a draft, completed or cancelled journey it returns `409` with copy pointing to 112, so a finished journey can never alert a contact.
 - **(proposed)** SOS bumps `version` and the outbox payload carries it, so consumers can order it against `journey.updated`.
@@ -716,7 +717,7 @@ flowchart LR
 ```
 
 ### Interfaces
-`POST /api/v1/journeys/{id}/sos`, `POST /internal/v1/journeys/{id}/sos`, voice tool `request_sos`. Domain `journeys.request_sos`, `SOS_MESSAGE`.
+`POST /api/v1/journeys/{id}/sos`, `POST /internal/v1/journeys/{id}/sos`, voice tool `request_sos`. Domain `journeys.request_sos`, `alerts.open_alert`.
 
 ### Status (audit §3.3)
 ✅ Records and returns honest copy. 🟡 No journey status check. 🟡 No version bump or version in the payload. ❌ Relay (§8).

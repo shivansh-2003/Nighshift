@@ -7,6 +7,7 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { post, type ChangeResult, type Contact, type Journey, type JourneyChange, type JourneyDetail } from "@/lib/api";
 import { label } from "@/lib/format";
+import { ContactOptions } from "./contacts";
 import { TRAVEL_MODES } from "./JourneyForm";
 import { Button, buttonClass, Card, ErrorText, Field, inputClass } from "./ui";
 
@@ -141,9 +142,7 @@ export function ChangeForm({ journey, contacts, onDone }: { journey: Journey; co
     set_escalation_contact: (
       <select name="value" required className={inputClass} defaultValue="">
         <option value="" disabled>Choose a contact</option>
-        {contacts.filter((c) => c.id !== journey.escalation_contact_id).map((c) => (
-          <option key={c.id} value={c.id}>{c.name}</option>
-        ))}
+        <ContactOptions contacts={contacts.filter((c) => c.id !== journey.escalation_contact_id)} />
       </select>
     ),
     report_travel_mode: (

@@ -21,7 +21,7 @@ NightShift runs as two services. The **web app service** is the source of truth:
 | Web app is the source of truth | All journey rules live in `app/domain`; the voice service reads journeys and writes outcomes back | spec §0 rule 4, §7 |
 | Database access | Voice service has **read access at most**; every write goes through `/internal/v1` | Project chat (spec §7 already says "never edits journey fields directly") |
 | Trigger design | Transactional outbox + Redis Streams as the wake-up bus + sweeper safety net, with a lease claim | Project chat **(proposed)**; outbox table and lease claim are in spec §4.1 and §7 |
-| Agent layer | LangGraph vs Pipecat Flows is **deferred**; left open in §5.7 and §8 | Project chat; stack §3.2 leans Pipecat Flows |
+| Agent layer | **LangGraph inside Pipecat**, built for the contact alert call | [`Agent-Processing-Layer.md`](Agent-Processing-Layer.md) §2 |
 | Queue vs polling | Hybrid for now; revisited after all layers are discussed | Project chat; spec §14 recommends polling + outbox pull |
 
 ---
@@ -114,7 +114,7 @@ flowchart TB
         V4["Session cache<br/>Redis, keyed by call_sid"]
         V5["Audio pipeline<br/>STT, turns, interruptions,<br/>backchannels, TTS, 8 kHz"]
         V6["Transport<br/>test page WS, Twilio serializer,<br/>hang-up, human transfer"]
-        V7["Agent layer<br/>TBD: LangGraph or Pipecat Flows"]
+        V7["Agent layer<br/>LangGraph inside Pipecat"]
         V8["Escalation execution<br/>SMS, then call contact,<br/>notes written back"]
         V9["Mid-call updates"]
         V10["Write-back client<br/>idempotency keys, retry queue"]
@@ -296,7 +296,7 @@ Why it stays here and doesn't move to the voice service: it is a thin UI helper 
 
 ### 4.8 SOS from the app
 
-`POST /api/v1/journeys/{id}/sos` writes a `help_requested` event and a `sos.requested` outbox row, and returns honest copy (spec §6). The web app **never places the call or sends the SMS itself**; the voice service picks up `sos.requested` from `voice:sos` and runs escalation (§5.8). Until iteration 3 ships, the honest copy stays: "Your SOS has been recorded. Calling and messaging your contact arrives in a later version."
+`POST /api/v1/journeys/{id}/sos` writes a `help_requested` event and a `sos.requested` outbox row, and returns honest copy (spec §6): who is being alerted, or that nobody can be, and to call 112. The web app **texts the contact itself** and never places the call; the voice service picks up `sos.requested` from `voice:sos` and calls (§5.8).
 
 ### 4.9 Migrations and DB ownership
 
@@ -308,7 +308,9 @@ Why it stays here and doesn't move to the voice service: it is a thin UI helper 
 
 ## 5. Voice service (calls and audio)
 
-Suggested repo: `nightshift-voice/` **(proposed)**. It is stateless apart from Redis; it can be scaled to N workers.
+**Built so far** in `voice-service/` in this repo: the audio pipeline (§5.5), the contact alert agent (§5.7), the event write-back (part of §5.10), and a script that places one call by hand (`phone.py`). The rest of §5 is design. Where this section and [`Outbound-Dialer.md`](Outbound-Dialer.md) differ (dedupe order, retries, locks, session cache, stream parameters), the dialer doc is newer and wins.
+
+It is stateless apart from Redis; it can be scaled to N workers.
 
 ### 5.1 Trigger consumer
 
@@ -437,6 +439,8 @@ Rules:
 
 ### 5.5 Audio pipeline
 
+> **As built** ([`Audio-Processing-Layer.md`](Audio-Processing-Layer.md)): AssemblyAI does both STT and TTS, and also decides when a turn ends, so there is no Silero VAD or smart turn. The LLM slot holds the LangGraph service. English only. The diagram below is the original plan.
+
 Same cascaded shape as the browser agent, tuned for phone audio (stack §2.1, §2.4):
 
 ```mermaid
@@ -461,29 +465,30 @@ flowchart LR
 
 ### 5.6 Transport
 
+> **As built:** `WS /ws/twilio` with inline TwiML, in `voice-service/phone.py`. The browser test page is Pipecat's own, over WebRTC (`bot.py`), not `/ws/test`. The call status callback is in `server.py`. Text delivery results go to the web app, at `POST /api/v1/webhooks/twilio/sms`.
+
 | Endpoint (proposed paths) | Purpose |
 |---|---|
 | `WS /ws/test` + `GET /test` | Browser test page with `ProtobufFrameSerializer`, to run the call agent without a phone (stack §2.1 iteration 1 pattern) |
 | `POST /twilio/twiml` (or inline TwiML) | Returns `<Connect><Stream url="wss://…/ws/twilio">` with `<Parameter>`s |
 | `WS /ws/twilio` | Media Streams; `parse_telephony_websocket` reads `call_data["body"]` |
 | `POST /twilio/status` | Call status callbacks + AMD result |
-| `POST /twilio/sms-status` | SMS delivery status for escalation |
 
 - **Hang-up:** `TwilioFrameSerializer` hangs up on `EndFrame` / `CancelFrame` (needs `call_sid`, `account_sid`, auth token or API key) (stack §2.4).
 - **Human transfer:** `TwilioFrameSerializer.InputParams(auto_hang_up=False)`; when the bot closes the websocket, `<Connect>` completes and the next TwiML verb runs, for example `<Dial>` to the trusted contact or a `<Conference>` for a warm handoff (stack §2.4; iteration 4).
 - **Webhook security (proposed):** verify `X-Twilio-Signature` on every Twilio webhook.
 - Local dev: expose `wss://` with ngrok or Cloudflare Tunnel (stack §4).
 
-### 5.7 Agent layer (open)
+### 5.7 Agent layer
 
-**Deferred.** The choice between **Pipecat Flows** and **LangGraph** is left open (stack §3.2 recommends Pipecat Flows for the in-call conversation). Whatever is chosen must:
+**Decided: LangGraph inside Pipecat** ([`Agent-Processing-Layer.md`](Agent-Processing-Layer.md)). The contact alert call is built; the check-in call is not. Every call agent must:
 
 - Keep the journey state machine out of the agent; it stays in the web app.
 - Only change journeys through internal API tools: `POST /journeys/{id}/changes` (`source="voice_call"`), `POST /proposals/{pid}/apply`, `POST /journeys/{id}/sos`.
 - Keep in-call step and intent in the session cache (§5.4), so a worker restart can tell where the call was.
 - Respect the same confirmation policy as the web (spec §5.3): contact and location-sharing changes always need a spoken confirmation on the call.
 
-Candidate call flows to model: check-in call, contact alert call, (iteration 4) inbound trusted-contact assistant.
+Call flows: contact alert call (built), check-in call (next), (iteration 4) inbound trusted-contact assistant.
 
 ### 5.8 Escalation execution
 
@@ -516,6 +521,8 @@ sequenceDiagram
         end
     end
 ```
+
+> **Changed on 27 Dec 2026:** the web app owns every text. `/escalate` and SOS queue the alert text there ([design](Emergency-Coordination-Technical-Design.md)). The voice service still sends its own text as drawn above, until section 6.5 of that design is built.
 
 - Escalation writes are retried **aggressively and never dropped** (every few seconds, alerting if stuck) (proposed, from the project chat).
 - `escalation_skipped` is a **(proposed)** event kind; the spec lists `escalated`, `contact_sms_sent`, `contact_called`.
@@ -742,7 +749,8 @@ The raw Twilio status, `AnsweredBy`, error code and a transcript snippet go in `
 | Redis Streams `voice:sos`, `voice:checkins` | Web app produces / voice consumes | Voice | Web app relay (XADD); voice (XACK) |
 | Session cache `session:{call_sid}` | Voice | Voice | Voice |
 | Concurrency locks and semaphores | Voice | Voice | Voice |
-| Twilio calls, SMS, webhooks | Voice | Voice | Voice |
+| Twilio calls and their webhooks | Voice | Voice | Voice |
+| Twilio texts and their webhook | Web app | Web app; voice via `call-context` (`alert`) | Web app (`sms_messages`) |
 | Call audio pipeline and in-call agent | Voice | Voice | Voice |
 | Browser voice agent (`/ws/voice`) | Web app | Web app | Web app |
 | Dashboard REST + SSE | Web app | Frontend | Web app |
@@ -759,7 +767,7 @@ The raw Twilio status, `AnsweredBy`, error code and a transcript snippet go in `
 |---|---|---|---|
 | Q1 | Does the voice service get a read-only DB role at all, or API only? | API only to start; add a read-only role on a few views only if `call-context` latency hurts | Before iteration 3 coding |
 | Q2 | Queue vs polling: keep Redis Streams + sweeper, or go back to the spec's polling + `GET /outbox`? Keep `GET /outbox` for replay? | Hybrid; revisit once all layers are discussed (project chat) | After layer review |
-| Q3 | Agent layer: Pipecat Flows or LangGraph? | Deferred. Stack §3.2 leans Pipecat Flows | Agent layer discussion |
+| Q3 | Agent layer: Pipecat Flows or LangGraph? | **Decided: LangGraph** (§5.7) | Done |
 | Q4 | Ticker precision for `checkin.due`: 30 s tick vs shorter tick, or publish ahead with a `due_at` and let the worker wait? | Start with 30 s; measure due-to-dial latency | After first real calls |
 | Q5 | How do retries survive a voice-service crash? Should `/checkins/due` also return rows with a missed outcome, `attempt < retry_attempts` and `outcome_at + retry_gap_min <= now`? | Yes, so the sweeper is the safety net for retries too | Before M5-style tests for iteration 3 |
 | Q6 | Lease vs call length: the spec returns an expired lease to `pending`. Does that apply to `in_progress` rows? A long call must not be re-claimed. | Lease applies only to `claimed`; `in_progress` is never returned by `/checkins/due`; add a stuck-call timeout (e.g. 15 min) that marks `failed` | Internal API review |

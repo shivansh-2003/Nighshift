@@ -8,8 +8,8 @@ from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
 
-from app import relay, worker
-from app.api import account, contacts, internal, journeys, voice
+from app import relay, sender, worker
+from app.api import account, contacts, internal, journeys, public, voice, webhooks
 from app.api.internal import service_auth
 from app.core import logs, metrics, observability
 from app.core.auth import csrf_protect
@@ -24,7 +24,7 @@ from app.voice import session as voice_session
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     observability.setup()
-    loops = [worker.run_forever()] if settings.run_worker else []
+    loops = [worker.run_forever(), sender.run_forever()] if settings.run_worker else []
     if settings.outbox_relay_enabled and settings.redis_url:
         loops.append(relay.run_forever())
     tasks = [asyncio.create_task(loop) for loop in loops]
@@ -45,7 +45,7 @@ def build(*, servePublic: bool = True, serveInternal: bool = True) -> FastAPI:
     app.add_middleware(logs.RequestIdMiddleware)
     if servePublic:
         v1 = APIRouter(prefix="/api/v1", dependencies=[Depends(csrf_protect)])
-        for module in (account, contacts, journeys, voice):
+        for module in (account, contacts, journeys, voice, public, webhooks):
             v1.include_router(module.router)
         app.include_router(v1)
         app.include_router(voice_session.router)

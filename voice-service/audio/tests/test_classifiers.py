@@ -2,23 +2,20 @@
 
 import pytest
 
-from audio_settings import DEFAULT_BACKCHANNELS, DEFAULT_EMERGENCY_PHRASES, DEFAULT_INTERRUPT_PHRASES
-from classifiers import (
-    Decision,
-    LatencyTracker,
-    SilenceMonitor,
-    SilenceOutcome,
-    SilenceState,
-    check_caller,
-    classify_answered_by,
-    decide_utterance,
-    find_phrase,
-    is_backchannel,
-    looks_like_echo,
-    match_emergency,
-    normalize,
+from audio.logic.caller import check_caller, classify_answered_by
+from audio.logic.decision import Decision, decide_utterance
+from audio.logic.echo import looks_like_echo
+from audio.logic.emergency import find_phrase, match_emergency
+from audio.logic.latency import LatencyTracker
+from audio.logic.silence import SilenceMonitor, SilenceOutcome, SilenceState
+from audio.logic.text import is_backchannel, normalize
+from audio.settings.words import (
+    DEFAULT_BACKCHANNELS,
+    DEFAULT_EMERGENCY_PHRASES,
+    DEFAULT_INTERRUPT_PHRASES,
+    DEFAULT_VOICEMAIL_PHRASES,
+    DEFAULT_WRONG_PERSON_PHRASES,
 )
-from audio_settings import DEFAULT_VOICEMAIL_PHRASES, DEFAULT_WRONG_PERSON_PHRASES
 
 
 def decide(text, *, bot_speaking=True, is_final=False, **kw):
@@ -34,6 +31,7 @@ def decide(text, *, bot_speaking=True, is_final=False, **kw):
 
 
 # ---- normalize / backchannel ------------------------------------------------
+
 
 def test_normalize():
     assert normalize("Help!  I\u2019m  NOT safe.") == "help i'm not safe"
@@ -51,6 +49,7 @@ def test_backchannel_false(text):
 
 
 # ---- emergency ---------------------------------------------------------------
+
 
 @pytest.mark.parametrize(
     "text,phrase",
@@ -78,7 +77,9 @@ def test_emergency_misses(text):
 
 
 def test_safe_word():
-    m = match_emergency("I really like Pineapple pizza", DEFAULT_EMERGENCY_PHRASES, is_final=False, safe_word="pineapple")
+    m = match_emergency(
+        "I really like Pineapple pizza", DEFAULT_EMERGENCY_PHRASES, is_final=False, safe_word="pineapple"
+    )
     assert m and m.via_safe_word and not m.is_final
 
 
@@ -87,6 +88,7 @@ def test_longest_phrase_wins():
 
 
 # ---- decide_utterance ----------------------------------------------------------
+
 
 def test_backchannel_ignored_only_while_bot_talks():
     assert decide("uh-huh", bot_speaking=True) == Decision.IGNORE_BACKCHANNEL
@@ -126,6 +128,7 @@ def test_echo_ignored_while_bot_talks():
 
 # ---- voicemail / wrong person / AMD ----------------------------------------------
 
+
 def caller(text, t=3.0, spoken=False):
     return check_caller(
         text,
@@ -154,13 +157,20 @@ def test_wrong_person():
 
 @pytest.mark.parametrize(
     "value,expected",
-    [("human", "human"), ("machine_end_beep", "machine"), ("fax", "machine"), ("unknown", "unknown"), (None, "unknown")],
+    [
+        ("human", "human"),
+        ("machine_end_beep", "machine"),
+        ("fax", "machine"),
+        ("unknown", "unknown"),
+        (None, "unknown"),
+    ],
 )
 def test_amd(value, expected):
     assert classify_answered_by(value) == expected
 
 
 # ---- silence state machine ---------------------------------------------------------
+
 
 def test_silence_prompts_then_gives_up_missed_call():
     m = SilenceMonitor(max_prompts=2)
@@ -215,6 +225,7 @@ def test_ended_ignores_everything():
 
 
 # ---- latency ------------------------------------------------------------------------
+
 
 def test_latency_tracker():
     t = LatencyTracker()

@@ -11,12 +11,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import Conflict, Invalid, NotFound, VersionConflict
-from app.domain import contacts, schedule
+from app.domain import alerts, contacts, schedule
 from app.domain.events import local_time, outbox, record, touch
 from app.domain.nlu_types import DEFAULTABLE, JourneyDraft
 from app.domain.users import get_defaults
 from app.models import (
     Actor,
+    AlertKind,
     ChangeStatus,
     CheckIn,
     CheckInStatus,
@@ -155,7 +156,7 @@ async def check_contact(db: AsyncSession, user: User, contact_id: uuid.UUID | No
         return
     contact = await contacts.get_contact(db, user.id, contact_id)
     if not contacts.is_escalation_eligible(contact):
-        raise Invalid(f"{contact.name} can't be your escalation contact yet.", field="escalation_contact_id")
+        raise Invalid(contacts.why_not_eligible(contact), field="escalation_contact_id")
 
 
 async def create_draft(db: AsyncSession, user: User, draft: JourneyDraft, via: Via) -> Journey:
@@ -308,6 +309,7 @@ async def end_journey(
             actor=actor,
             data={"reason": reason} if reason else None,
         )
+    await alerts.close(db, journey)
     await db.flush()
     return journey
 
@@ -357,6 +359,8 @@ async def escalate(db: AsyncSession, journey: Journey, reason: str, detail: dict
         actor=Actor.calling_service,
         data={"reason": reason, **(detail or {})},
     )
+    kind = AlertKind.missed_checkins if reason == "missed_checkins" else AlertKind.help
+    await alerts.open_alert(db, journey, kind)
     await db.flush()
     return journey
 
@@ -365,9 +369,11 @@ SOS_REPEAT_WINDOW = timedelta(seconds=60)
 SOS_REFUSED = "An SOS can only be recorded for a journey that is scheduled, active or escalated. If you are in immediate danger, call 112."
 
 
-async def request_sos(db: AsyncSession, journey: Journey, actor: Actor, note: str | None = None) -> None:
-    """Records the request only. Safety rule 7: nothing here claims anyone was contacted.
+async def request_sos(db: AsyncSession, journey: Journey, actor: Actor, note: str | None = None) -> str:
+    """Records the request and queues a text to the contact, which needs neither Redis nor the voice service.
+    Returns what to tell the traveller: safety rule 7, never that someone was reached or help is coming.
     A repeat within 60 s is logged but folded into the first: no second sos.requested."""
+    await db.refresh(journey, with_for_update=True)  # two presses at once are one alert
     if journey.status not in OPEN:
         raise Conflict(SOS_REFUSED)
     recent = await db.scalar(
@@ -392,13 +398,12 @@ async def request_sos(db: AsyncSession, journey: Journey, actor: Actor, note: st
     )
     if not recent:
         outbox(db, "sos.requested", journey)
+    contact = await alerts.open_alert(db, journey, AlertKind.help)
     await db.flush()
-
-
-SOS_MESSAGE = (
-    "Your SOS has been recorded. Calling and messaging your contact arrives in a later version. "
-    "If you are in immediate danger, call 112."
-)
+    told = (
+        f"We're alerting {contact.name}." if contact else "Your SOS is recorded, but nobody can be alerted."
+    )
+    return f"{told} If you are in immediate danger, call 112."
 
 
 # --- contact removal (touches journeys, so it lives here) ---
@@ -407,7 +412,7 @@ SOS_MESSAGE = (
 async def remove_contact(
     db: AsyncSession, user: User, contact_id: uuid.UUID, reassign_to: uuid.UUID | None
 ) -> None:
-    contact = await contacts.get_contact(db, user.id, contact_id)
+    contact = await contacts.get_contact(db, user.id, contact_id, lock=True)
     using = (
         await db.scalars(
             select(Journey)

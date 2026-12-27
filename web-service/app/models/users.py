@@ -25,7 +25,7 @@ class User(Timestamps, Base):
     timezone: Mapped[str] = mapped_column(Text, default="UTC")
     preferred_language: Mapped[str] = mapped_column(Text, default="en")
     location_sharing_default: Mapped[LocationSharing] = mapped_column(
-        pg_enum(LocationSharing), default=LocationSharing.during_active_journey
+        pg_enum(LocationSharing), default=LocationSharing.off
     )
     notification_channels: Mapped[list[str]] = mapped_column(default=lambda: ["sms"])
     escalation_preference: Mapped[EscalationPreference] = mapped_column(
@@ -68,4 +68,4 @@ class JourneyDefaults(Timestamps, Base):
     default_contact_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("emergency_contacts.id", ondelete="SET NULL")
     )
-    share_location: Mapped[bool] = mapped_column(default=True)
+    share_location: Mapped[bool] = mapped_column(default=False)  # sharing is a choice, never a default

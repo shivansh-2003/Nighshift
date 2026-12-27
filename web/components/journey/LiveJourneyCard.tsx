@@ -7,6 +7,7 @@ import type { Contact, JourneyDetail, JourneySummary } from "@/lib/api";
 import { time } from "@/lib/format";
 import { useJourneyStream, useResource } from "@/lib/hooks";
 import { QuickActions } from "../JourneyActions";
+import { CantBeAlerted } from "../contacts";
 import { Card, StatusBadge } from "../ui";
 import { CheckInRing } from "./CheckInRing";
 import { JourneyThread } from "./JourneyThread";
@@ -45,6 +46,7 @@ export function LiveJourneyCard({ journey: j, contacts, tz, onDone }: { journey:
           </div>
         </dl>
       </div>
+      <CantBeAlerted contact={detail?.escalation_contact} />
       {detail && (
         <div className="mt-6">
           <JourneyThread origin={j.origin_label} destination={j.destination_label} checkins={detail.checkins} tz={tz} />

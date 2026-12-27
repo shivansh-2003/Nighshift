@@ -38,4 +38,9 @@ class EmergencyContact(Timestamps, Base):
     priority: Mapped[int] = mapped_column(default=0)
     consent_status: Mapped[ConsentStatus | None] = mapped_column(pg_enum(ConsentStatus))
     consent_updated_at: Mapped[datetime | None]
+    # What the traveller offers and what the contact agreed to receive. Only what is in both is shared.
+    traveller_permissions: Mapped[dict] = mapped_column(
+        default=lambda: {"calls": True, "journey": True, "location": False}
+    )
+    contact_permissions: Mapped[dict] = mapped_column(default=dict)
     deleted_at: Mapped[datetime | None]

@@ -10,3 +10,4 @@ pipecat-ai[openai,sarvam,assemblyai,elevenlabs,smallest,silero,websocket,tracing
 langfuse>=5.3.0
 alembic>=1.20.1
 redis>=8.2.1
+httpx>=0.28

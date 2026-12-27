@@ -333,16 +333,14 @@ async def revert_last_change(s: ToolSession, _: dict) -> dict:
 
 @tool
 async def request_sos(s: ToolSession, args: dict) -> dict:
-    """Safety rule 7: records the request and says so honestly. Nothing here contacts anyone."""
+    """Safety rule 7: says only what was really done."""
+    say = "If you are in immediate danger, call 112 now."
     async with SessionLocal() as db, db.begin():
         journey = await _target_journey(db, s)
         if journey:
-            await journeys.request_sos(db, journey, Actor.traveller_voice_web, args.get("note"))
+            say = await journeys.request_sos(db, journey, Actor.traveller_voice_web, args.get("note"))
     await s.notify({"type": "sos_recorded", "journey_id": str(journey.id) if journey else None})
-    return {
-        "recorded": journey is not None,
-        "say": journeys.SOS_MESSAGE if journey else "If you are in immediate danger, call 112 now.",
-    }
+    return {"recorded": journey is not None, "say": say}
 
 
 # --- schemas (stable across sessions, so they stay in the cached prompt prefix) ---

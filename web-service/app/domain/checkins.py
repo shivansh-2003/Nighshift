@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import metrics
 from app.core.config import settings
 from app.core.errors import Conflict, Invalid, NotFound
+from app.domain import alerts, contacts, location
 from app.domain.contacts import get_contact
 from app.domain.events import event_payload, local_time, record
 from app.domain.journeys import get_checkins, get_events, now
@@ -231,7 +232,14 @@ async def call_context(db: AsyncSession, journey: Journey) -> dict:
     contact = await get_contact(db, user.id, journey.escalation_contact_id, include_deleted=True)
     checkins = await get_checkins(db, journey.id)
     confirmed = [c for c in checkins if c.status == C.confirmed_safe and c.outcome_at]
+    allowed = contacts.permissions(contact)
+    alert = await alerts.current(db, journey)
     events = (await get_events(db, journey.id))[-10:]
+    if not allowed["journey"]:  # other summaries name the route; the voice service needs these for "when"
+        events = [e for e in events if e.kind == "help_requested"]
+    # Nobody but the traveller sees a location without an alert, so there is none to send, or look up, before.
+    shared = allowed["location"] and bool(journey.share_location)
+    place = await location.named(journey) if shared and alert else None
     return {
         "journey_id": journey.id,
         "version": journey.version,
@@ -242,17 +250,26 @@ async def call_context(db: AsyncSession, journey: Journey) -> dict:
             "timezone": user.timezone,
             "phone_e164": user.phone_e164,
         },
-        "origin_label": journey.origin_label,
-        "destination_label": journey.destination_label,
-        "expected_arrival_at": journey.expected_arrival_at,
+        "origin_label": journey.origin_label if allowed["journey"] else None,
+        "destination_label": journey.destination_label if allowed["journey"] else None,
+        "expected_arrival_at": journey.expected_arrival_at if allowed["journey"] else None,
         "last_confirmed_checkin_at": max((c.outcome_at for c in confirmed if c.outcome_at), default=None),
         "escalation_contact": {
             "id": contact.id,
             "name": contact.name,
             "phone_e164": contact.phone_e164,
             "relationship": contact.relationship,
-            "consent_status": contact.consent_status,
+            # The voice service takes null as "may be alerted", which is only true while consent isn't required.
+            "consent_status": contact.consent_status
+            or ("not_invited" if settings.consent_required else None),
+            "permissions": {"calls": allowed["calls"]},
         },
+        "escalation_preference": user.escalation_preference,
+        "alert": {"sms_status": alert[1].status, "sms_sent_at": alert[1].sent_at} if alert else None,
+        "share_location": shared,
+        "last_location": {"label": place.get("label"), "recorded_at": place["recorded_at"]}
+        if place
+        else None,
         "retry_policy": {"retry_attempts": journey.retry_attempts, "retry_gap_min": journey.retry_gap_min},
         "travel_mode": journey.travel_mode,
         "checkins": [{"id": c.id, "seq": c.seq, "due_at": c.due_at, "status": c.status} for c in checkins],

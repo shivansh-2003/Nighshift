@@ -15,10 +15,11 @@ dependencies = [
   "langfuse>=5.3.0",
   "alembic>=1.20.1",
   "redis>=8.2.1",
+  "httpx>=0.28",
 ]
 
 [dependency-groups]
-dev = ["pytest", "pytest-asyncio", "httpx", "ruff", "mypy"]
+dev = ["pytest", "pytest-asyncio", "ruff", "mypy"]
 
 [tool.uv]
 package = false

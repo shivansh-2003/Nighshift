@@ -8,7 +8,9 @@ import { toast } from "sonner";
 import { CheckInRing } from "@/components/journey/CheckInRing";
 import { EventTimeline } from "@/components/journey/EventTimeline";
 import { BeadIcon, JourneyThread } from "@/components/journey/JourneyThread";
+import { LocationSharing } from "@/components/journey/LocationSharing";
 import { SosButton } from "@/components/journey/SosButton";
+import { CantBeAlerted } from "@/components/contacts";
 import { ChangeForm, ProposalBanner, QuickActions } from "@/components/JourneyActions";
 import { useMe } from "@/components/me";
 import { Button, Card, ErrorText, Skeleton, StatusBadge } from "@/components/ui";
@@ -67,6 +69,7 @@ export default function JourneyPage() {
         <div className="mt-6">
           <JourneyThread origin={j.origin_label} destination={j.destination_label} checkins={detail.checkins} tz={tz} />
         </div>
+        {open && <CantBeAlerted contact={detail.escalation_contact} />}
         {j.status === "escalated" && (
           <p className="mt-4 rounded-sm bg-danger/10 px-3 py-2 text-danger">
             This journey was escalated after missed check-ins. You can still mark yourself home or cancel it.
@@ -92,6 +95,14 @@ export default function JourneyPage() {
         )}
       </Card>
 
+      {(j.status === "active" || j.status === "escalated") && detail.escalation_contact && (
+        <LocationSharing
+          journey={j}
+          contact={detail.escalation_contact}
+          alerted={detail.events.some((e) => e.kind === "help_requested" || e.kind === "escalated")}
+          onDone={reload}
+        />
+      )}
       {open && <ProposalBanner detail={detail} contacts={contacts.data} onDone={reload} />}
       {open && speaking && <VoicePanel purpose="modify_journey" journeyId={j.id} onMessage={() => void reload()} />}
       {open && <ChangeForm journey={j} contacts={contacts.data} onDone={reload} />}

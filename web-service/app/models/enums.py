@@ -79,3 +79,43 @@ class CheckInStatus(StrEnum):
 class VoicePurpose(StrEnum):
     create_journey = "create_journey"
     modify_journey = "modify_journey"
+
+
+class InvitationStatus(StrEnum):
+    open = "open"
+    accepted = "accepted"
+    declined = "declined"
+    unknown_person = "unknown_person"
+    superseded = "superseded"
+    expired = "expired"
+
+
+class CodePurpose(StrEnum):
+    traveller_phone = "traveller_phone"
+    contact_accept = "contact_accept"
+
+
+class AlertKind(StrEnum):
+    missed_checkins = "missed_checkins"
+    help = "help"
+
+
+class SmsKind(StrEnum):
+    traveller_code = "traveller_code"
+    invitation = "invitation"
+    invitation_reminder = "invitation_reminder"
+    contact_code = "contact_code"
+    welcome = "welcome"
+    missed_checkins_alert = "missed_checkins_alert"
+    help_alert = "help_alert"
+    closing = "closing"
+    contact_unavailable = "contact_unavailable"
+
+
+class SmsStatus(StrEnum):
+    queued = "queued"
+    sending = "sending"
+    sent = "sent"
+    delivered = "delivered"
+    failed = "failed"
+    cancelled = "cancelled"

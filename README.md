@@ -51,6 +51,8 @@ The web app forwards `/api/*` to the API (`API_ORIGIN`, default `http://localhos
 
 **Voice** needs `OPENAI_API_KEY` plus keys for the chosen `STT_PROVIDER` and `TTS_PROVIDER` (Sarvam by default). Set the Langfuse keys to trace them (see Observability).
 
+**Text messages**: invitations, codes and alerts. Without Twilio settings each text is only written to the API's log, so nothing here is needed for local work ([setup](#text-messages-twilio)).
+
 **Voice service**: a call with a dummy journey, by default the contact alert. Put `SCENARIO=checkin` before `python bot.py`, or add `--checkin` to `phone.py`, for the traveller's check-in. It needs `OPENAI_API_KEY` and `ASSEMBLYAI_API_KEY`; the phone version also needs the Twilio values and a public ngrok address ([setup](docs/Outbound-Dialer.md#21-place-a-call-today)).
 
 ```sh
@@ -80,6 +82,48 @@ uv run --no-project --python 3.12 --with-requirements requirements.txt python se
 cd web-service && uv run python scripts/fake_calling_service.py --token dev-token-1
 ```
 
+## Text messages (Twilio)
+
+`web-service` sends its texts through the Messages API from [Twilio's SMS quickstart](https://www.twilio.com/docs/messaging/quickstart). No real text has been sent yet.
+
+**You need an upgraded account.** A [trial](https://www.twilio.com/docs/usage/trials/try-out-sms) sends only Twilio's own templates, not our words, and only to verified US numbers.
+
+1. Upgrade the account. Until Twilio approves its [primary compliance profile](https://www.twilio.com/docs/trust-hub/profiles/primary-compliance-profiles), it can text only [numbers you verify](https://1console.twilio.com/us1/develop/phone-numbers/manage/verified). That is enough for testing; real contacts need the approval.
+2. Buy a number that can send SMS. To use the same number for calls to India, it needs voice too and must not be Indian.
+3. In the Console, allow India under **Messaging > Settings > [Geo permissions](https://console.twilio.com/us1/develop/sms/settings/geo-permissions)**.
+4. Copy the **Account SID** and **Auth Token**, and [create an API key](https://www.twilio.com/docs/iam/api-keys/keys-in-console). Its secret is shown only once.
+5. Fill in the root `.env`:
+
+```sh
+TWILIO_ACCOUNT_SID=AC...
+TWILIO_API_KEY=SK...                       # sends the texts
+TWILIO_API_SECRET=...
+TWILIO_AUTH_TOKEN=...                      # checks delivery results; also sends if there is no API key
+TWILIO_FROM_NUMBER=+12025550100            # the number you bought, not your own mobile
+SMS_ALLOWLIST=+919876543210                # outside production only these get texts; empty means nobody
+```
+
+6. Send yourself one text. It prints Twilio's id (`SM...`):
+
+```sh
+cd web-service
+uv run python -c "import asyncio, uuid; from app.core import twilio; print(asyncio.run(twilio.send('+919876543210', 'NightShift test', uuid.uuid4())))"
+```
+
+**Delivery results** (`delivered`, `failed`) need an address Twilio can reach. Run `ngrok http 8000` and set `PUBLIC_API_BASE` to the `https://` address it prints. Without it texts still go out, but stay at `sent`. Nothing has to be configured on the number itself.
+
+| It says | Usually means |
+|---|---|
+| `not_allowlisted` | The number isn't in `SMS_ALLOWLIST` |
+| `20003` | Wrong SID, API key or token |
+| `21408` | The country isn't allowed under Geo permissions |
+| `21606`, `21659` | `TWILIO_FROM_NUMBER` isn't a Twilio number that can send SMS |
+| `21608` | The number isn't verified, and the account is a trial or has no approved compliance profile |
+
+**In India** [the sender shows as a random number and people can't reply](https://www.twilio.com/en-us/guidelines/in/sms), so every text names NightShift and stopping works through its link.
+
+> The voice service still sends its own alert text. Until that is removed, a contact on both `SMS_ALLOWLIST` and `DIAL_ALLOWLIST` gets two.
+
 ## Tests
 
 ```sh
@@ -95,7 +139,7 @@ pnpm lint && pnpm typecheck
 pnpm e2e                                   # Playwright; needs the API running, starts the web app itself
 ```
 
-The e2e tests sign up a new user each time, so run the API with a generous auth limit for them: `AUTH_RATE_LIMIT_PER_MIN=1000 uv run fastapi dev`.
+The e2e tests sign up a new user each time, so run the API with a generous auth limit for them: `AUTH_RATE_LIMIT_PER_MIN=1000 uv run fastapi dev > api.log 2>&1`. The contact tests read links and codes from `web-service/api.log` (or `API_LOG`), and are skipped without it.
 
 **LLM eval** (not in CI; calls the real model; a Langfuse experiment when the keys are set):
 

@@ -208,6 +208,8 @@ This check belongs in `CheckIns.report()`, next to the existing one for the numb
 
 ## 9. Build order
 
+> **Parked on 27 Dec 2026: real Twilio testing.** It waits for the Twilio account upgrade. Still open: the Twilio setup in step 1, the first `phone.py` call, the never-answers campaign on real phones, and the phone tests of the contact call. Come back to these before calling the voice service finished. Work moves to the web service meanwhile.
+
 Each step ends with something you can see working. Finish one before starting the next.
 
 ```mermaid

@@ -103,7 +103,7 @@ It needs the Twilio, OpenAI and AssemblyAI keys, plus `VOICE_PUBLIC_URL`, `REDIS
 | `dialer/store.py` | Dial records in Redis |
 | `dialer/place.py` | Everything asked of Twilio: call, find a lost call, hang up, text |
 | `dialer/checkins.py` | A check-in from "due" to its recorded outcome |
-| `dialer/escalate.py` | Text and call the contact |
+| `dialer/escalate.py` | Text and call the contact. The text is moving to the web app, which already sends its own ([design](Emergency-Coordination-Technical-Design.md) §6.5) |
 | `dialer/webhooks.py`, `stream.py` | What Twilio sends us: progress, voicemail result, audio |
 | `dialer/results.py`, `finish.py` | One result per call; catching up after a crash |
 | `dialer/consumer.py`, `api.py` | Events from Redis; the web app's internal API |

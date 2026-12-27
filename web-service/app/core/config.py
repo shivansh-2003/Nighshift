@@ -54,6 +54,24 @@ class Settings(BaseSettings):
 
     internal_api_tokens: str = "dev-token-1,dev-token-2"  # comma-separated; two at once allows rotation
 
+    # Texts (app/sender.py). Without the Twilio values, local development logs each text instead of sending it.
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = (
+        ""  # checks that delivery results come from Twilio; also sends if there is no key
+    )
+    twilio_api_key: str = ""  # sends the texts; can be revoked alone, unlike the auth token
+    twilio_api_secret: str = ""
+    twilio_from_number: str = ""
+    sms_allowlist: str = ""  # comma-separated. Outside production only these get texts, so empty means nobody
+    sms_countries: str = "IN"  # comma-separated; numbers elsewhere are refused, against SMS fraud costs
+    link_secret: str = "change-me"  # signs contact links and codes; set a real one (32+ bytes) outside local
+    public_web_base: str = "http://localhost:3000"  # the web app, for links in texts
+    public_api_base: str = "http://localhost:8000"  # this API as Twilio reaches it, for delivery results
+    geocoding_api_key: str = ""  # Google Geocoding, for place names in alerts; empty: only the map link
+    # On: only contacts who accepted can be alerted. Off: also those never invited. Turn it on when no journey
+    # is open, or those journeys have nobody to alert.
+    consent_required: bool = False
+
     openai_api_key: str = ""
     openai_model: str = "gpt-6-luna"
     openai_reasoning_effort: str = "none"  # gpt-6-luna needs "none" for tool calling on Chat Completions
@@ -76,6 +94,8 @@ class Settings(BaseSettings):
             self.jwt_secret == "change-me" or "dev-token-1" in self.internal_tokens
         ):
             raise ValueError("Set JWT_SECRET and INTERNAL_API_TOKENS before running outside local.")
+        if self.app_env != "local" and self.serve_public and self.link_secret == "change-me":
+            raise ValueError("Set LINK_SECRET before running outside local.")
         return self
 
     @cached_property

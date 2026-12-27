@@ -12,6 +12,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, Timestamps, pg_enum, uuid_pk
@@ -69,7 +70,8 @@ class Journey(Timestamps, Base):
     travel_mode: Mapped[str | None] = mapped_column(Text)
     instructions: Mapped[str | None] = mapped_column(Text)
     created_via: Mapped[Via] = mapped_column(pg_enum(Via))
-    last_location: Mapped[dict | None]
+    # {lat, lng, accuracy_m, recorded_at} and, once an alert needed it, a place name in `label`. Latest only.
+    last_location: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     started_at: Mapped[datetime | None]
     completed_at: Mapped[datetime | None]
     cancelled_at: Mapped[datetime | None]

@@ -296,7 +296,7 @@ Why it stays here and doesn't move to the voice service: it is a thin UI helper 
 
 ### 4.8 SOS from the app
 
-`POST /api/v1/journeys/{id}/sos` writes a `help_requested` event and a `sos.requested` outbox row, and returns honest copy (spec §6). The web app **never places the call or sends the SMS itself**; the voice service picks up `sos.requested` from `voice:sos` and runs escalation (§5.8). Until iteration 3 ships, the honest copy stays: "Your SOS has been recorded. Calling and messaging your contact arrives in a later version."
+`POST /api/v1/journeys/{id}/sos` writes a `help_requested` event and a `sos.requested` outbox row, and returns honest copy (spec §6): who is being alerted, or that nobody can be, and to call 112. The web app **texts the contact itself** and never places the call; the voice service picks up `sos.requested` from `voice:sos` and calls (§5.8).
 
 ### 4.9 Migrations and DB ownership
 
@@ -465,7 +465,7 @@ flowchart LR
 
 ### 5.6 Transport
 
-> **As built:** `WS /ws/twilio` with inline TwiML, in `voice-service/phone.py`. The browser test page is Pipecat's own, over WebRTC (`bot.py`), not `/ws/test`. The status and SMS callbacks don't exist yet.
+> **As built:** `WS /ws/twilio` with inline TwiML, in `voice-service/phone.py`. The browser test page is Pipecat's own, over WebRTC (`bot.py`), not `/ws/test`. The call status callback is in `server.py`. Text delivery results go to the web app, at `POST /api/v1/webhooks/twilio/sms`.
 
 | Endpoint (proposed paths) | Purpose |
 |---|---|
@@ -473,7 +473,6 @@ flowchart LR
 | `POST /twilio/twiml` (or inline TwiML) | Returns `<Connect><Stream url="wss://…/ws/twilio">` with `<Parameter>`s |
 | `WS /ws/twilio` | Media Streams; `parse_telephony_websocket` reads `call_data["body"]` |
 | `POST /twilio/status` | Call status callbacks + AMD result |
-| `POST /twilio/sms-status` | SMS delivery status for escalation |
 
 - **Hang-up:** `TwilioFrameSerializer` hangs up on `EndFrame` / `CancelFrame` (needs `call_sid`, `account_sid`, auth token or API key) (stack §2.4).
 - **Human transfer:** `TwilioFrameSerializer.InputParams(auto_hang_up=False)`; when the bot closes the websocket, `<Connect>` completes and the next TwiML verb runs, for example `<Dial>` to the trusted contact or a `<Conference>` for a warm handoff (stack §2.4; iteration 4).
@@ -522,6 +521,8 @@ sequenceDiagram
         end
     end
 ```
+
+> **Changed on 27 Dec 2026:** the web app owns every text. `/escalate` and SOS queue the alert text there ([design](Emergency-Coordination-Technical-Design.md)). The voice service still sends its own text as drawn above, until section 6.5 of that design is built.
 
 - Escalation writes are retried **aggressively and never dropped** (every few seconds, alerting if stuck) (proposed, from the project chat).
 - `escalation_skipped` is a **(proposed)** event kind; the spec lists `escalated`, `contact_sms_sent`, `contact_called`.
@@ -748,7 +749,8 @@ The raw Twilio status, `AnsweredBy`, error code and a transcript snippet go in `
 | Redis Streams `voice:sos`, `voice:checkins` | Web app produces / voice consumes | Voice | Web app relay (XADD); voice (XACK) |
 | Session cache `session:{call_sid}` | Voice | Voice | Voice |
 | Concurrency locks and semaphores | Voice | Voice | Voice |
-| Twilio calls, SMS, webhooks | Voice | Voice | Voice |
+| Twilio calls and their webhooks | Voice | Voice | Voice |
+| Twilio texts and their webhook | Web app | Web app; voice via `call-context` (`alert`) | Web app (`sms_messages`) |
 | Call audio pipeline and in-call agent | Voice | Voice | Voice |
 | Browser voice agent (`/ws/voice`) | Web app | Web app | Web app |
 | Dashboard REST + SSE | Web app | Frontend | Web app |

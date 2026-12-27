@@ -960,6 +960,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "dateparser" },
     { name = "fastapi", extra = ["standard"] },
+    { name = "httpx" },
     { name = "langfuse" },
     { name = "phonenumbers" },
     { name = "pipecat-ai", extra = ["openai", "sarvam", "tracing", "websocket"] },
@@ -972,7 +973,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -985,6 +985,7 @@ requires-dist = [
     { name = "asyncpg" },
     { name = "dateparser" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.168.0" },
+    { name = "httpx", specifier = ">=0.28" },
     { name = "langfuse", specifier = ">=5.3.0" },
     { name = "phonenumbers" },
     { name = "pipecat-ai", extras = ["openai", "sarvam", "assemblyai", "elevenlabs", "smallest", "silero", "websocket", "tracing"], specifier = ">=1.18.0" },
@@ -997,7 +998,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-asyncio" },

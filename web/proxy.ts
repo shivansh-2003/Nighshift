@@ -6,7 +6,8 @@ export function proxy(request: NextRequest) {
   const signedIn = request.cookies.has("ns_csrf");
   const { pathname } = request.nextUrl;
   const authPage = pathname === "/sign-in" || pathname === "/sign-up";
-  const publicPage = authPage || pathname === "/" || pathname === "/safety" || pathname === "/styleguide";
+  // /invite and /alert are for contacts, who have no account.
+  const publicPage = authPage || ["/", "/safety", "/styleguide", "/invite", "/alert"].includes(pathname);
   if (!signedIn && !publicPage) {
     return NextResponse.redirect(new URL(`/sign-in?next=${encodeURIComponent(pathname)}`, request.url));
   }

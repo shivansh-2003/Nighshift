@@ -1,13 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-
-async function signUp(page: Page) {
-  await page.goto("/sign-up");
-  await page.getByLabel("Your name").fill("Asha");
-  await page.getByLabel("Email").fill(`e2e-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`);
-  await page.getByLabel("Password").fill("correct horse battery");
-  await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/dashboard/);
-}
+import { expect, test } from "@playwright/test";
+import { signUp } from "./helpers";
 
 test("protected pages redirect to sign-in", async ({ page }) => {
   await page.goto("/dashboard");

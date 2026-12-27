@@ -6,10 +6,11 @@ Choices made while building, each with a one-line reason. Newest sections at the
 
 Spec §0.6 says not to invent safety behaviour. These are the places where the spec left a gap and I picked the most conservative reading; each needs a yes from the product owner.
 
-- **SOS records, it doesn't notify.** Web and voice SOS write an event and an `sos.requested` outbox item, and tell the traveller plainly that NightShift can't contact anyone yet and to call 112. Nothing in this repo can place a call or send a message, and claiming otherwise would be dangerous.
+- **SOS texts the contact from this service.** Web and voice SOS write an event, an `sos.requested` outbox item and a queued text, so an alert needs neither Redis nor the voice service. The traveller is told who is being alerted, or that nobody can be, and always to call 112; never that someone was reached.
 - **`help_requested` outcomes don't escalate by themselves.** The calling service decides and calls `/escalate`, keeping one place that triggers escalation.
 - **An escalated journey can still be completed or cancelled** by the traveller ("I'm home" after a missed call is the common case).
-- **`consent_status` `NULL` counts as eligible** (spec: column present and `NULL` for now); any other value except `accepted` blocks a contact from being chosen, restored by undo, or used.
+- **`consent_status` `NULL` counts as eligible only while `CONSENT_REQUIRED` is off**; any other value except `accepted` blocks a contact from being chosen, restored by undo, or used.
+- **An alert says only what both sides agreed to.** Journey details and location need the traveller's and the contact's permission, and location is off until the traveller turns it on. Only the newest position is kept, and it is deleted 24 hours after the journey ends (48 hours old at most).
 - **Pauses end at most 60 min after the expected arrival**, and check-ins inside the window collapse into one at its end, so a pause can't silently switch monitoring off.
 - **A scheduled journey that comes due while another is active stays scheduled** rather than starting a second active journey (only one may be active).
 
@@ -23,6 +24,7 @@ Spec §0.6 says not to invent safety behaviour. These are the places where the s
 - No `share_location` change type, because it isn't in the spec's change enum. It's set in the draft or the defaults.
 - Changes made through the internal API are logged with `actor=traveller_voice_call`: the traveller said them on the call. The calling service's own writes use `calling_service`.
 - Draft responses include `checkin_preview`, the times calls would happen if the traveller started now. The review screen and the voice agent both read it, so neither computes times.
+- Texts go to Twilio's Messages API with `httpx`, not Twilio's library: it is one request, and the library blocks the event loop. An API key sends; the auth token only checks delivery results.
 - Problem-details extras can't override `type`, `title`, `status` or `detail`. A check-in `409` once returned `"status": "claimed"`.
 
 ## API and auth
@@ -100,7 +102,8 @@ Spec §0.6 says not to invent safety behaviour. These are the places where the s
 - Landing copy says calls and contact alerts aren't live yet, because the calling service isn't built.
 - "Hear a check-in" uses the browser's speech synthesis; there is no recorded audio sample.
 - The sticky scroll scene is a simple three-card reveal.
-- Not built: trusted-contact invitation (iteration 4), `/how-it-works`, Privacy and Terms pages.
+- `web` sends a fresh position every 30 seconds while the journey page is open, not `watchPosition`, which stays silent while someone stands still and would make a right position look old.
+- Not built: `/how-it-works`, Privacy and Terms pages.
 - To test without touching real data: run a second API and web build, then `WEB_URL=… API_ORIGIN=… pnpm e2e`.
 
 ## Voice-service plumbing, 20 Dec 2026

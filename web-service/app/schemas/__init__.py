@@ -1,8 +1,8 @@
 """HTTP request/response models, one file per area. Import from `app.schemas`."""
 
-from app.schemas.account import Defaults, Profile, ProfileUpdate, SignIn, SignUp
+from app.schemas.account import CodeIn, Defaults, Profile, ProfileUpdate, SignIn, SignUp
 from app.schemas.base import ORM, Lang
-from app.schemas.contacts import Contact, ContactIn, ContactUpdate
+from app.schemas.contacts import Contact, ContactIn, ContactUpdate, Invitation, Message, Permissions
 from app.schemas.internal import (
     ClaimRequest,
     EscalateRequest,
@@ -23,12 +23,15 @@ from app.schemas.journeys import (
     Journey,
     JourneyDetail,
     JourneySummary,
+    LocationSaved,
     Page,
+    Position,
     Proposal,
     SosRequest,
     SosResult,
     Versioned,
 )
+from app.schemas.public import AcceptInvite, AlertPage, DeclineInvite, Invite, Link
 from app.schemas.voice import VoiceSession, VoiceSessionRequest
 
 __all__ = [
@@ -37,10 +40,18 @@ __all__ = [
     "SignIn",
     "Profile",
     "ProfileUpdate",
+    "CodeIn",
     "Defaults",
     "ContactIn",
     "ContactUpdate",
     "Contact",
+    "Invitation",
+    "Message",
+    "Permissions",
+    "AcceptInvite",
+    "DeclineInvite",
+    "Invite",
+    "Link",
     "Journey",
     "JourneySummary",
     "CheckIn",
@@ -50,6 +61,9 @@ __all__ = [
     "DraftPatch",
     "JourneyDetail",
     "Page",
+    "LocationSaved",
+    "Position",
+    "AlertPage",
     "Versioned",
     "ChangeRequest",
     "ChangeResult",

@@ -14,9 +14,9 @@ from app.core.auth import (
 )
 from app.core.db import DB
 from app.core.errors import Unauthorized
-from app.domain import users
+from app.domain import consent, users
 from app.models import User
-from app.schemas import Defaults, Profile, ProfileUpdate, SignIn, SignUp
+from app.schemas import CodeIn, Defaults, Profile, ProfileUpdate, SignIn, SignUp
 
 router = APIRouter()
 # Verified against when the email is unknown, so a miss takes as long as a wrong password.
@@ -68,6 +68,16 @@ async def me(user: CurrentUser) -> User:
 @router.patch("/me/profile", response_model=Profile, tags=["profile"])
 async def update_profile(body: ProfileUpdate, user: CurrentUser, db: DB) -> User:
     return await users.update_profile(db, user, body.model_dump(exclude_unset=True))
+
+
+@router.post("/me/phone/code", status_code=204, tags=["profile"])
+async def send_phone_code(user: CurrentUser, db: DB) -> None:
+    await consent.send_phone_code(db, user)
+
+
+@router.post("/me/phone/verify", response_model=Profile, tags=["profile"])
+async def verify_phone(body: CodeIn, user: CurrentUser, db: DB) -> User:
+    return await consent.verify_phone(db, user, body.code)
 
 
 @router.get("/me/journey-defaults", response_model=Defaults, tags=["profile"])
